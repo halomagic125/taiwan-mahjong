@@ -1,0 +1,20 @@
+{
+  "name": "taiwan-mahjong",
+  "version": "1.0.0",
+  "private": true,
+  "description": "多人連線網頁版台灣麻將（16張）— 支援 WebRTC 語音、三難度不作弊 AI、算台、抓位與報聽",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "install:all": "npm install --include=dev && npm --prefix server install --include=dev && npm --prefix client install --include=dev",
+    "dev": "concurrently -k -n SERVER,CLIENT -c cyan,green \"npm --prefix server run dev\" \"npm --prefix client run dev\"",
+    "dev:server": "npm --prefix server run dev",
+    "dev:client": "npm --prefix client run dev",
+    "build": "npm --prefix server install --include=dev && npm --prefix client install --include=dev && npm --prefix server run build && npm --prefix client run build",
+    "start": "npm --prefix server run start"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  }
+}

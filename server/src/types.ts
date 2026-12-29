@@ -1,0 +1,90 @@
+export type SeatKey = 'east' | 'south' | 'west' | 'north';
+
+export const SEAT_ORDER: SeatKey[] = ['east', 'south', 'west', 'north'];
+
+export const SEAT_LABELS: Record<SeatKey, string> = {
+  east: '東風位',
+  south: '南風位',
+  west: '西風位',
+  north: '北風位',
+};
+
+export const SEAT_SHORT_LABELS: Record<SeatKey, string> = {
+  east: '東',
+  south: '南',
+  west: '西',
+  north: '北',
+};
+
+export type GameStatus = 'waiting' | 'ready' | 'playing';
+
+export type BotDifficulty = 'weak' | 'medium' | 'strong';
+
+export const BOT_DIFFICULTY_LABELS: Record<BotDifficulty, string> = {
+  weak: '弱',
+  medium: '中',
+  strong: '強',
+};
+
+export type StakesPresetId = '30_10' | '300_100' | '3000_1000';
+
+export interface StakesConfig {
+  id: StakesPresetId;
+  base: number;
+  tai: number;
+  label: string;
+}
+
+export const STAKES_PRESETS: Record<StakesPresetId, StakesConfig> = {
+  '30_10': { id: '30_10', base: 30, tai: 10, label: '30 底 / 10 台' },
+  '300_100': { id: '300_100', base: 300, tai: 100, label: '300 底 / 100 台' },
+  '3000_1000': { id: '3000_1000', base: 3000, tai: 1000, label: '3000 底 / 1000 台' },
+};
+
+export const INITIAL_CHIPS = 5000;
+
+export interface PlayerInfo {
+  /** 跨重新整理保留的 sessionId（電腦為 bot_<seat>_<id>） */
+  id: string;
+  /** 目前連線中的 Socket.io ID（暫時斷線或電腦時為 null） */
+  socketId: string | null;
+  nickname: string;
+  avatarColor: string;
+  seat: SeatKey | null;
+  isConnected: boolean;
+  isBot?: boolean;
+  botDifficulty?: BotDifficulty;
+  inVoice: boolean;
+  isMuted: boolean;
+  isSpeaking: boolean;
+  hasMic: boolean;
+  joinedAt: number;
+}
+
+export interface ChatMessage {
+  id: string;
+  type: 'user' | 'system';
+  senderId?: string;
+  senderName?: string;
+  avatarColor?: string;
+  text: string;
+  timestamp: number;
+}
+
+export interface RoomSnapshot {
+  hostId: string | null;
+  seats: Record<SeatKey, PlayerInfo | null>;
+  players: PlayerInfo[];
+  spectators: PlayerInfo[];
+  gameStatus: GameStatus;
+  stakes: StakesConfig;
+  messages: ChatMessage[];
+  startedBy?: string;
+  startedAt?: number;
+}
+
+export interface ActionResult<T = undefined> {
+  ok: boolean;
+  error?: string;
+  data?: T;
+}
