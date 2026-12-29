@@ -245,7 +245,6 @@ export function registerSocketHandlers(io: Server, rooms: Map<RoomId, RoomState>
           return;
         }
         broadcastRoomState(ctrl);
-        io.to(ctrl.roomId).emit('chat:message', result.systemMessage);
         callback?.({ ok: true });
       },
     );
@@ -262,7 +261,6 @@ export function registerSocketHandlers(io: Server, rooms: Map<RoomId, RoomState>
         return;
       }
       broadcastRoomState(ctrl);
-      io.to(ctrl.roomId).emit('chat:message', result.systemMessage);
       callback?.({ ok: true });
     });
 
@@ -280,7 +278,6 @@ export function registerSocketHandlers(io: Server, rooms: Map<RoomId, RoomState>
           return;
         }
         broadcastRoomState(ctrl);
-        io.to(ctrl.roomId).emit('chat:message', result.systemMessage);
         if (result.kickedSocketId) {
           io.to(result.kickedSocketId).emit('seat:kicked', {
             hostNickname: result.hostNickname,
@@ -306,7 +303,6 @@ export function registerSocketHandlers(io: Server, rooms: Map<RoomId, RoomState>
           return;
         }
         broadcastRoomState(ctrl);
-        io.to(ctrl.roomId).emit('chat:message', result.systemMessage);
         callback?.({ ok: true });
       },
     );
@@ -325,7 +321,6 @@ export function registerSocketHandlers(io: Server, rooms: Map<RoomId, RoomState>
           return;
         }
         broadcastRoomState(ctrl);
-        io.to(ctrl.roomId).emit('chat:message', result.systemMessage);
         callback?.({ ok: true });
       },
     );
@@ -344,7 +339,6 @@ export function registerSocketHandlers(io: Server, rooms: Map<RoomId, RoomState>
           return;
         }
         broadcastRoomState(ctrl);
-        io.to(ctrl.roomId).emit('chat:message', result.systemMessage);
         callback?.({ ok: true });
       },
     );
@@ -363,7 +357,6 @@ export function registerSocketHandlers(io: Server, rooms: Map<RoomId, RoomState>
           return;
         }
         broadcastRoomState(ctrl);
-        io.to(ctrl.roomId).emit('chat:message', result.systemMessage);
         callback?.({ ok: true });
       },
     );
@@ -400,9 +393,8 @@ export function registerSocketHandlers(io: Server, rooms: Map<RoomId, RoomState>
             }
           }
         },
-        onSystemMessage: (text) => {
-          const msg = ctrl.room.addSystemMessage(text);
-          io.to(ctrl.roomId).emit('chat:message', msg);
+        onSystemMessage: () => {
+          // 聊天室僅保留真人進出房間與聊天打字，不洗版發牌、抓位、吃碰槓胡、補花等牌局系統訊息
         },
         onSeatsReassigned: (orderedPlayerIds) => {
           ctrl.room.reassignSeatsByOrder(orderedPlayerIds);
@@ -411,7 +403,6 @@ export function registerSocketHandlers(io: Server, rooms: Map<RoomId, RoomState>
       });
 
       broadcastRoomState(ctrl);
-      io.to(ctrl.roomId).emit('chat:message', result.systemMessage);
       ctrl.engine.startMatchWithSeatDice(ctrl.room.getSnapshot().seats, ctrl.room.getStakes());
       callback?.({ ok: true });
     });
@@ -507,7 +498,6 @@ export function registerSocketHandlers(io: Server, rooms: Map<RoomId, RoomState>
       }
 
       broadcastRoomState(ctrl);
-      io.to(ctrl.roomId).emit('chat:message', result.systemMessage);
       broadcastGameState(ctrl);
       if (!result.endedGame) {
         ctrl.botRunner.scheduleIfNeeded();
@@ -534,7 +524,6 @@ export function registerSocketHandlers(io: Server, rooms: Map<RoomId, RoomState>
       ctrl.botChatter.clearAll();
       ctrl.lastChatterEventId = null;
       broadcastRoomState(ctrl);
-      io.to(ctrl.roomId).emit('chat:message', result.systemMessage);
       broadcastGameState(ctrl);
       callback?.({ ok: true });
     });
@@ -718,7 +707,6 @@ export function registerSocketHandlers(io: Server, rooms: Map<RoomId, RoomState>
         }
 
         broadcastRoomState(ctrl);
-        io.to(ctrl.roomId).emit('chat:message', result.systemMessage);
         if (result.muted) {
           io.to(ctrl.roomId).emit('voice:speaking-update', {
             playerId: result.targetPlayerId,

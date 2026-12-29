@@ -190,8 +190,7 @@ export class RoomState {
 
     let systemMessage: ChatMessage | null = null;
     if (wasDisconnected) {
-      const seatHint = existing.seat ? `（${SEAT_LABELS[existing.seat]}）` : '';
-      systemMessage = this.addSystemMessage(`${existing.nickname}${seatHint} 已重新連線回到牌桌`);
+      systemMessage = this.addSystemMessage(`${existing.nickname} 已重新連線回到「${this.roomName}」`);
     }
 
     return { ok: true, player: existing, systemMessage };
@@ -217,8 +216,7 @@ export class RoomState {
       }
       this.socketToSession.set(socketId, sessionId);
 
-      const seatHint = existing.seat ? `（${SEAT_LABELS[existing.seat]}）` : '';
-      const systemMessage = this.addSystemMessage(`${existing.nickname}${seatHint} 已重新連線`);
+      const systemMessage = this.addSystemMessage(`${existing.nickname} 已重新連線`);
       return { player: existing, resumed: true, systemMessage };
     }
 
@@ -249,12 +247,7 @@ export class RoomState {
       this.hostId = sessionId;
     }
 
-    const seatedCount = SEAT_ORDER.filter((k) => this.seats[k] !== null).length;
-    const roleHints: string[] = [];
-    if (becameHost) roleHints.push('擔任房長');
-    if (seatedCount >= 4) roleHints.push('以觀戰者身份加入');
-    const roleHint = roleHints.length > 0 ? `（${roleHints.join('、')}）` : '';
-    const systemMessage = this.addSystemMessage(`${nickname} 進入了「${this.roomName}」${roleHint}`);
+    const systemMessage = this.addSystemMessage(`${nickname} 進入了「${this.roomName}」`);
     return { player, resumed: false, systemMessage };
   }
 
@@ -288,19 +281,13 @@ export class RoomState {
     player.isSpeaking = false;
 
     if (this.gameStatus === 'playing' && player.seat !== null) {
-      const systemMessage = this.addSystemMessage(
-        `${player.nickname}（${SEAT_LABELS[player.seat]}）暫時斷線，已保留座位與手牌等待重連`,
-      );
+      const systemMessage = this.addSystemMessage(`${player.nickname} 暫時斷線`);
       return { player, wasInVoice, systemMessage };
     }
 
     this.scheduleGraceRemoval(sessionId, player.seat !== null ? LOBBY_SEATED_GRACE_MS : SPECTATOR_GRACE_MS, onGraceExpired);
 
-    const systemMessage = player.seat
-      ? this.addSystemMessage(`${player.nickname}（${SEAT_LABELS[player.seat]}）暫時斷線，保留座位 20 秒等待重連`)
-      : null;
-
-    return { player, wasInVoice, systemMessage };
+    return { player, wasInVoice, systemMessage: null };
   }
 
   private scheduleGraceRemoval(
@@ -328,13 +315,7 @@ export class RoomState {
       const newHost = wasHost ? this.ensureHost() : null;
       this.recomputeGameStatus();
 
-      let text = prevSeat
-        ? `${p.nickname} 逾時未重連，已自動釋放 ${SEAT_LABELS[prevSeat]}`
-        : `${p.nickname} 已離開大廳`;
-      if (newHost) {
-        text += `，由「${newHost.nickname}」接任房長`;
-      }
-      const msg = this.addSystemMessage(text);
+      const msg = this.addSystemMessage(`${p.nickname} 離開了「${this.roomName}」`);
       onGraceExpired(msg);
     }, delayMs);
 
@@ -344,7 +325,7 @@ export class RoomState {
   public sitDown(
     socketId: string,
     targetSeat: SeatKey,
-  ): { ok: true; systemMessage: ChatMessage } | { ok: false; error: string } {
+  ): { ok: true } | { ok: false; error: string } {
     const player = this.getPlayerBySocket(socketId);
     if (!player) return { ok: false, error: '尚未加入大廳，請先輸入暱稱' };
     if (!SEAT_ORDER.includes(targetSeat)) return { ok: false, error: '無效的座位方位' };
@@ -371,14 +352,10 @@ export class RoomState {
     }
     this.recomputeGameStatus();
 
-    const text = prevSeat
-      ? `${player.nickname} 已換至 ${SEAT_LABELS[targetSeat]}`
-      : `${player.nickname} 已入座（${SEAT_LABELS[targetSeat]}）`;
-    const systemMessage = this.addSystemMessage(text);
-    return { ok: true, systemMessage };
+    return { ok: true };
   }
 
-  public standUp(socketId: string): { ok: true; systemMessage: ChatMessage } | { ok: false; error: string } {
+  public standUp(socketId: string): { ok: true } | { ok: false; error: string } {
     const player = this.getPlayerBySocket(socketId);
     if (!player) return { ok: false, error: '尚未加入大廳' };
     if (!player.seat) return { ok: false, error: '您目前尚未入座' };
@@ -391,8 +368,7 @@ export class RoomState {
     player.seat = null;
     this.recomputeGameStatus();
 
-    const systemMessage = this.addSystemMessage(`${player.nickname} 已離座（${SEAT_LABELS[prevSeat]}）`);
-    return { ok: true, systemMessage };
+    return { ok: true };
   }
 
   /** 房長專屬：將指定座位上的人（真人或電腦，含斷線保留座位者）請離座位 */
@@ -402,7 +378,6 @@ export class RoomState {
   ):
     | {
         ok: true;
-        systemMessage: ChatMessage;
         kickedSocketId: string | null;
         hostNickname: string;
         seatLabel: string;
@@ -439,13 +414,9 @@ export class RoomState {
     }
 
     this.recomputeGameStatus();
-    const systemMessage = this.addSystemMessage(
-      `房長「${requester.nickname}」已將「${occupant.nickname}」請離 ${seatLabel}`,
-    );
 
     return {
       ok: true,
-      systemMessage,
       kickedSocketId: occupant.isBot ? null : occupant.socketId,
       hostNickname: requester.nickname,
       seatLabel,
@@ -460,7 +431,7 @@ export class RoomState {
   public leaveTableMidGame(
     socketId: string,
   ):
-    | { ok: true; endedGame: boolean; seat: SeatKey; systemMessage: ChatMessage }
+    | { ok: true; endedGame: boolean; seat: SeatKey }
     | { ok: false; error: string } {
     const player = this.getPlayerBySocket(socketId);
     if (!player) return { ok: false, error: '尚未加入大廳' };
@@ -468,7 +439,6 @@ export class RoomState {
     if (!player.seat) return { ok: false, error: '您目前不在牌桌上' };
 
     const seat = player.seat;
-    const seatLabel = SEAT_LABELS[seat];
     const otherHumanSeated = SEAT_ORDER.some((s) => {
       if (s === seat) return false;
       const sid = this.seats[s];
@@ -485,10 +455,7 @@ export class RoomState {
       this.startedBy = undefined;
       this.startedAt = undefined;
       this.recomputeGameStatus();
-      const systemMessage = this.addSystemMessage(
-        `${player.nickname} 已中途離桌（${seatLabel}），桌上已無其他真人，牌桌已返回大廳`,
-      );
-      return { ok: true, endedGame: true, seat, systemMessage };
+      return { ok: true, endedGame: true, seat };
     }
 
     // 尚有其他真人在打：安排中級代打電腦接手原座位與手牌，原玩家轉為觀戰者
@@ -514,10 +481,7 @@ export class RoomState {
     this.players.set(subBotId, subBot);
     this.seats[seat] = subBotId;
 
-    const systemMessage = this.addSystemMessage(
-      `${player.nickname} 已中途離桌（${seatLabel}），改由電腦「${subBot.nickname}」代打接手！`,
-    );
-    return { ok: true, endedGame: false, seat, systemMessage };
+    return { ok: true, endedGame: false, seat };
   }
 
   /**
@@ -596,14 +560,10 @@ export class RoomState {
     if (wasHost) {
       this.hostId = null;
     }
-    const newHost = wasHost ? this.ensureHost() : null;
+    this.ensureHost();
     this.recomputeGameStatus();
 
-    let text = `${player.nickname} 已退出房間${takeoverNote}`;
-    if (newHost) {
-      text += `，由「${newHost.nickname}」接任房長`;
-    }
-    const systemMessage = this.addSystemMessage(text);
+    const systemMessage = this.addSystemMessage(`${player.nickname} 離開了「${this.roomName}」`);
     return { ok: true, wasInVoice, endedGame, systemMessage };
   }
 
@@ -612,7 +572,7 @@ export class RoomState {
     socketId: string,
     targetSeat: SeatKey,
     difficulty: BotDifficulty,
-  ): { ok: true; bot: PlayerInfo; systemMessage: ChatMessage } | { ok: false; error: string } {
+  ): { ok: true; bot: PlayerInfo } | { ok: false; error: string } {
     const requester = this.getPlayerBySocket(socketId);
     if (!requester) return { ok: false, error: '請先輸入暱稱加入大廳' };
     if (!SEAT_ORDER.includes(targetSeat)) return { ok: false, error: '無效的座位方位' };
@@ -650,17 +610,14 @@ export class RoomState {
     this.seats[targetSeat] = botId;
     this.recomputeGameStatus();
 
-    const systemMessage = this.addSystemMessage(
-      `${requester.nickname} 加入了電腦「${bot.nickname}（${BOT_DIFFICULTY_LABELS[difficulty]}）」至 ${SEAT_LABELS[targetSeat]}`,
-    );
-    return { ok: true, bot, systemMessage };
+    return { ok: true, bot };
   }
 
   /** 移除指定座位上的電腦玩家 */
   public removeBot(
     socketId: string,
     targetSeat: SeatKey,
-  ): { ok: true; systemMessage: ChatMessage } | { ok: false; error: string } {
+  ): { ok: true } | { ok: false; error: string } {
     const requester = this.getPlayerBySocket(socketId);
     if (!requester) return { ok: false, error: '請先加入大廳' };
     if (this.gameStatus === 'playing') return { ok: false, error: '牌局進行中無法移除電腦' };
@@ -674,17 +631,14 @@ export class RoomState {
     this.players.delete(occupantId);
     this.recomputeGameStatus();
 
-    const systemMessage = this.addSystemMessage(
-      `${requester.nickname} 移除了 ${SEAT_LABELS[targetSeat]} 的電腦「${occupant.nickname}」`,
-    );
-    return { ok: true, systemMessage };
+    return { ok: true };
   }
 
   /** 一鍵用指定難度電腦補滿所有空位 */
   public fillBots(
     socketId: string,
     difficulty: BotDifficulty,
-  ): { ok: true; addedCount: number; systemMessage: ChatMessage } | { ok: false; error: string } {
+  ): { ok: true; addedCount: number } | { ok: false; error: string } {
     const requester = this.getPlayerBySocket(socketId);
     if (!requester) return { ok: false, error: '請先輸入暱稱加入大廳' };
     if (this.gameStatus === 'playing') return { ok: false, error: '牌局進行中無法補滿電腦' };
@@ -728,10 +682,7 @@ export class RoomState {
     }
 
     this.recomputeGameStatus();
-    const systemMessage = this.addSystemMessage(
-      `${requester.nickname} 一鍵加入了 ${addedCount} 位「${BOT_DIFFICULTY_LABELS[difficulty]}」級電腦補滿牌桌`,
-    );
-    return { ok: true, addedCount, systemMessage };
+    return { ok: true, addedCount };
   }
 
   /** 取得指定座位上的電腦資訊（若為真人或空位回傳 null） */
@@ -742,7 +693,7 @@ export class RoomState {
     return p?.isBot ? p : null;
   }
 
-  public startGame(socketId: string): { ok: true; systemMessage: ChatMessage } | { ok: false; error: string } {
+  public startGame(socketId: string): { ok: true } | { ok: false; error: string } {
     const player = this.getPlayerBySocket(socketId);
     if (!player) return { ok: false, error: '尚未加入大廳' };
     if (!player.seat) return { ok: false, error: '僅已入座的玩家可以開始遊戲' };
@@ -761,14 +712,13 @@ export class RoomState {
     this.startedBy = player.nickname;
     this.startedAt = Date.now();
 
-    const systemMessage = this.addSystemMessage(`${player.nickname} 按下了開始遊戲，台灣 16 張麻將開打！`);
-    return { ok: true, systemMessage };
+    return { ok: true };
   }
 
   public returnToLobby(
     socketId: string,
     onGraceExpired: (systemMessage: ChatMessage) => void,
-  ): { ok: true; systemMessage: ChatMessage } | { ok: false; error: string } {
+  ): { ok: true } | { ok: false; error: string } {
     const player = this.getPlayerBySocket(socketId);
     if (!player) return { ok: false, error: '尚未加入大廳' };
     if (this.gameStatus !== 'playing') return { ok: false, error: '目前不在牌局狀態' };
@@ -785,8 +735,7 @@ export class RoomState {
       }
     }
 
-    const systemMessage = this.addSystemMessage(`${player.nickname} 已結束目前牌局並返回大廳`);
-    return { ok: true, systemMessage };
+    return { ok: true };
   }
 
   public addUserChatMessage(
@@ -849,7 +798,6 @@ export class RoomState {
         targetPlayerId: string;
         muted: boolean;
         hostNickname: string;
-        systemMessage: ChatMessage;
       }
     | { ok: false; error: string } {
     const requester = this.getPlayerBySocket(requesterSocketId);
@@ -873,19 +821,12 @@ export class RoomState {
       target.isSpeaking = false;
     }
 
-    const systemMessage = this.addSystemMessage(
-      muted
-        ? `房長「${requester.nickname}」已將旁觀成員「${target.nickname}」的麥克風靜音`
-        : `房長「${requester.nickname}」已解除旁觀成員「${target.nickname}」的麥克風靜音`,
-    );
-
     return {
       ok: true,
       targetSocketId: target.socketId,
       targetPlayerId: target.id,
       muted,
       hostNickname: requester.nickname,
-      systemMessage,
     };
   }
 
@@ -957,7 +898,7 @@ export class RoomState {
   public setStakes(
     socketId: string,
     presetId: StakesPresetId,
-  ): { ok: true; systemMessage: ChatMessage } | { ok: false; error: string } {
+  ): { ok: true } | { ok: false; error: string } {
     const requester = this.getPlayerBySocket(socketId);
     if (!requester) return { ok: false, error: '請先加入大廳' };
     if (this.gameStatus === 'playing') return { ok: false, error: '牌局進行中無法修改底與台' };
@@ -965,8 +906,7 @@ export class RoomState {
     if (!next) return { ok: false, error: '無效的底台設定' };
 
     this.stakes = next;
-    const systemMessage = this.addSystemMessage(`${requester.nickname} 將底台設定改為「${next.label}」`);
-    return { ok: true, systemMessage };
+    return { ok: true };
   }
 
   /** 丟骰子抓位完成後，依點數排名將四位玩家重新分配至東／南／西／北座位 */
