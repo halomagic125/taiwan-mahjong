@@ -15,6 +15,8 @@ export interface Meld {
   type: MeldType;
   tiles: Tile[];
   fromSeat?: SeatKey;
+  /** 被吃／碰／明槓的那張來源牌 UID（吃牌時固定擺於中間並可高亮區分） */
+  claimedTileUid?: string;
 }
 
 export interface ChiOption {
@@ -296,7 +298,9 @@ export function getClaimOptionsForSeat(
   }
 
   const sameCount = handCodes.filter((c) => c === discardTile.code).length;
-  const canMinggang = canDrawSupplement && sameCount >= 3;
+  const isFromPrevSeat = seat === getNextSeat(discarderSeat);
+  // 台灣麻將規則：上家打出的牌不能明槓（僅對家與下家可明槓；上家仍可吃、碰、胡）
+  const canMinggang = !isFromPrevSeat && canDrawSupplement && sameCount >= 3;
   const canPong = sameCount >= 2;
 
   const chiOptions: ChiOption[] = [];

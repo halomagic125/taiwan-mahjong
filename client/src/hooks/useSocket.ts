@@ -2,10 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { io, type Socket } from 'socket.io-client';
 import type {
   ActionResult,
+  BotChatterBubble,
   BotDifficulty,
   ChatMessage,
   PlayerInfo,
+  RoomId,
   RoomSnapshot,
+  RoomSummary,
   SeatKey,
   StakesPresetId,
 } from '../types/lobby';
@@ -40,15 +43,6 @@ function getOrCreateSessionId(): string {
   }
 }
 
-function clearSavedSession(): void {
-  try {
-    window.sessionStorage.removeItem(SESSION_ID_KEY);
-    window.sessionStorage.removeItem(NICKNAME_KEY);
-  } catch {
-    // 忽略儲存限制
-  }
-}
-
 function getSavedNickname(): string | null {
   try {
     return window.sessionStorage.getItem(NICKNAME_KEY);
@@ -70,21 +64,30 @@ export interface UseSocketReturn {
   connected: boolean;
   resuming: boolean;
   sessionId: string;
-  savedNickname: string | null;
-  joined: boolean;
+  nickname: string | null;
+  lobbyRooms: RoomSummary[];
+  currentRoomId: RoomId | null;
+  inRoom: boolean;
   resumedNotice: string | null;
   kickedNotice: { id: number; text: string } | null;
+  hostMuteNotice: { id: number; text: string; muted: boolean } | null;
   room: RoomSnapshot | null;
   gameState: ClientGameState | null;
   messages: ChatMessage[];
+  latestBotChatter: BotChatterBubble | null;
   myPlayer: PlayerInfo | null;
   speakingMap: Record<string, boolean>;
-  joinLobby: (nickname: string) => Promise<ActionResult<{ player: PlayerInfo; resumed: boolean }>>;
+  setProfileNickname: (name: string) => void;
+  joinRoom: (
+    roomId: RoomId,
+    nicknameOverride?: string,
+  ) => Promise<ActionResult<{ player: PlayerInfo; resumed: boolean; roomId: RoomId }>>;
   leaveRoom: () => Promise<ActionResult>;
   sitDown: (seat: SeatKey) => Promise<ActionResult>;
   standUp: () => Promise<ActionResult>;
   leaveTableMidGame: () => Promise<ActionResult>;
   kickFromSeat: (seat: SeatKey) => Promise<ActionResult>;
+  hostMuteSpectator: (targetPlayerId: string, muted: boolean) => Promise<ActionResult>;
   addBot: (seat: SeatKey, difficulty: BotDifficulty) => Promise<ActionResult>;
   removeBot: (seat: SeatKey) => Promise<ActionResult>;
   fillBots: (difficulty: BotDifficulty) => Promise<ActionResult>;
@@ -106,21 +109,25 @@ export interface UseSocketReturn {
 export function useSocket(): UseSocketReturn {
   const [sessionId, setSessionId] = useState<string>(() => getOrCreateSessionId());
   const sessionIdRef = useRef<string>(sessionId);
-  const savedNick = useMemo(() => getSavedNickname(), []);
+  const initialNick = useMemo(() => getSavedNickname(), []);
 
   const [socket, setSocket] = useState<Socket | null>(null);
   const [connected, setConnected] = useState(false);
-  const [resuming, setResuming] = useState<boolean>(() => Boolean(savedNick));
-  const [joined, setJoined] = useState(false);
+  const [resuming, setResuming] = useState<boolean>(() => Boolean(initialNick));
+  const [nickname, setNickname] = useState<string | null>(initialNick);
+  const [lobbyRooms, setLobbyRooms] = useState<RoomSummary[]>([]);
+  const [currentRoomId, setCurrentRoomId] = useState<RoomId | null>(null);
   const [resumedNotice, setResumedNotice] = useState<string | null>(null);
   const [kickedNotice, setKickedNotice] = useState<{ id: number; text: string } | null>(null);
+  const [hostMuteNotice, setHostMuteNotice] = useState<{ id: number; text: string; muted: boolean } | null>(null);
   const [room, setRoom] = useState<RoomSnapshot | null>(null);
   const [gameState, setGameState] = useState<ClientGameState | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [latestBotChatter, setLatestBotChatter] = useState<BotChatterBubble | null>(null);
   const [speakingMap, setSpeakingMap] = useState<Record<string, boolean>>({});
 
-  const nicknameRef = useRef<string | null>(savedNick);
-  const hasJoinedOnceRef = useRef(false);
+  const nicknameRef = useRef<string | null>(initialNick);
+  const currentRoomIdRef = useRef<RoomId | null>(null);
 
   useEffect(() => {
     const s = io(SOCKET_URL, {
@@ -135,35 +142,42 @@ export function useSocket(): UseSocketReturn {
 
     const onConnect = () => {
       setConnected(true);
-      const sessionId = sessionIdRef.current;
+      const activeSessionId = sessionIdRef.current;
 
-      // 優先嘗試用既有 sessionId 無縫恢復原座位與手牌（包含 F5 重整網頁）
-      if (nicknameRef.current || hasJoinedOnceRef.current) {
+      // 優先嘗試用既有 sessionId 恢復先前的房間與座位（例如 F5 重整或短暫斷線）
+      if (nicknameRef.current || currentRoomIdRef.current) {
         setResuming(true);
-        s.emit('lobby:resume', { sessionId }, (res: ActionResult<{ player: PlayerInfo }>) => {
-          setResuming(false);
-          if (res?.ok && res.data?.player) {
-            nicknameRef.current = res.data.player.nickname;
-            saveNickname(res.data.player.nickname);
-            hasJoinedOnceRef.current = true;
-            setJoined(true);
-            setResumedNotice(`已恢復連線（${res.data.player.nickname}）`);
-            return;
-          }
+        s.emit(
+          'lobby:resume',
+          { sessionId: activeSessionId },
+          (res: ActionResult<{ player: PlayerInfo; roomId: RoomId }>) => {
+            setResuming(false);
+            if (res?.ok && res.data?.player && res.data?.roomId) {
+              nicknameRef.current = res.data.player.nickname;
+              saveNickname(res.data.player.nickname);
+              setNickname(res.data.player.nickname);
+              currentRoomIdRef.current = res.data.roomId;
+              setCurrentRoomId(res.data.roomId);
+              setResumedNotice(`已恢復連線（${res.data.player.nickname}）`);
+              return;
+            }
 
-          // 若曾在此頁面登入過但後端剛重啟，自動重新加入大廳
-          if (hasJoinedOnceRef.current && nicknameRef.current) {
-            s.emit(
-              'lobby:join',
-              { nickname: nicknameRef.current, sessionId },
-              (joinRes: ActionResult<{ player: PlayerInfo; resumed: boolean }>) => {
-                if (joinRes?.ok) {
-                  setJoined(true);
-                }
-              },
-            );
-          }
-        });
+            // 若剛才正待在某個房間裡但伺服器剛重啟，自動重新進入原本房間
+            if (currentRoomIdRef.current && nicknameRef.current) {
+              const roomIdToRejoin = currentRoomIdRef.current;
+              s.emit(
+                'room:join',
+                { roomId: roomIdToRejoin, nickname: nicknameRef.current, sessionId: activeSessionId },
+                (joinRes: ActionResult<{ player: PlayerInfo; resumed: boolean; roomId: RoomId }>) => {
+                  if (joinRes?.ok && joinRes.data?.roomId) {
+                    currentRoomIdRef.current = joinRes.data.roomId;
+                    setCurrentRoomId(joinRes.data.roomId);
+                  }
+                },
+              );
+            }
+          },
+        );
       } else {
         setResuming(false);
       }
@@ -173,12 +187,21 @@ export function useSocket(): UseSocketReturn {
       setConnected(false);
     };
 
+    const onLobbyRooms = (summaries: RoomSummary[]) => {
+      setLobbyRooms(summaries);
+    };
+
     const onRoomState = (snapshot: RoomSnapshot) => {
+      // 忽略已經離開的舊房間廣播
+      if (currentRoomIdRef.current && snapshot.roomId !== currentRoomIdRef.current) {
+        return;
+      }
       setRoom(snapshot);
       if (snapshot.gameStatus !== 'playing') {
         setGameState(null);
       }
       setMessages((prev) => {
+        // 若剛切換房間或目前無訊息，直接以該房間的歷史訊息為準
         if (prev.length === 0) return snapshot.messages;
         const byId = new Map<string, ChatMessage>();
         for (const msg of snapshot.messages) byId.set(msg.id, msg);
@@ -190,7 +213,7 @@ export function useSocket(): UseSocketReturn {
       setSpeakingMap(() => {
         const next: Record<string, boolean> = {};
         for (const p of snapshot.players) {
-          if (p.inVoice && !p.isMuted && p.isSpeaking) {
+          if (p.inVoice && !p.isMuted && !p.isHostMuted && p.isSpeaking) {
             next[p.id] = true;
           }
         }
@@ -209,6 +232,10 @@ export function useSocket(): UseSocketReturn {
       });
     };
 
+    const onBotChatter = (bubble: BotChatterBubble) => {
+      setLatestBotChatter(bubble);
+    };
+
     const onSpeakingUpdate = ({ playerId, isSpeaking }: { playerId: string; isSpeaking: boolean }) => {
       setSpeakingMap((prev) => {
         if (Boolean(prev[playerId]) === isSpeaking) return prev;
@@ -219,26 +246,42 @@ export function useSocket(): UseSocketReturn {
     const onSeatKicked = ({ hostNickname, seatLabel }: { hostNickname: string; seatLabel: string }) => {
       setKickedNotice({
         id: Date.now(),
-        text: `房長「${hostNickname}」已將您請離 ${seatLabel}，目前切換為觀戰者`,
+        text: `房長「${hostNickname}」已將您請離 ${seatLabel}，目前切換為旁觀者`,
+      });
+    };
+
+    const onVoiceHostMuted = ({ muted, hostNickname }: { muted: boolean; hostNickname: string }) => {
+      setHostMuteNotice({
+        id: Date.now(),
+        muted,
+        text: muted
+          ? `房長「${hostNickname}」已將您的麥克風靜音（您目前不在牌桌上，仍可收聽與文字聊天）`
+          : `房長「${hostNickname}」已解除您的麥克風靜音，現在可以自由開麥發言`,
       });
     };
 
     s.on('connect', onConnect);
     s.on('disconnect', onDisconnect);
+    s.on('lobby:rooms', onLobbyRooms);
     s.on('room:state', onRoomState);
     s.on('game:state', onGameState);
     s.on('chat:message', onChatMessage);
+    s.on('table:bot-chatter', onBotChatter);
     s.on('voice:speaking-update', onSpeakingUpdate);
     s.on('seat:kicked', onSeatKicked);
+    s.on('voice:host-muted', onVoiceHostMuted);
 
     return () => {
       s.off('connect', onConnect);
       s.off('disconnect', onDisconnect);
+      s.off('lobby:rooms', onLobbyRooms);
       s.off('room:state', onRoomState);
       s.off('game:state', onGameState);
       s.off('chat:message', onChatMessage);
+      s.off('table:bot-chatter', onBotChatter);
       s.off('voice:speaking-update', onSpeakingUpdate);
       s.off('seat:kicked', onSeatKicked);
+      s.off('voice:host-muted', onVoiceHostMuted);
       s.disconnect();
     };
   }, []);
@@ -264,44 +307,75 @@ export function useSocket(): UseSocketReturn {
     [socket],
   );
 
-  const joinLobby = useCallback(
-    async (nickname: string): Promise<ActionResult<{ player: PlayerInfo; resumed: boolean }>> => {
-      const trimmed = nickname.trim();
-      const res = await emitWithAck<{ player: PlayerInfo; resumed: boolean }>('lobby:join', {
-        nickname: trimmed,
+  const setProfileNickname = useCallback((name: string) => {
+    const cleaned = name.trim().replace(/\s+/g, ' ').slice(0, 16);
+    const finalName = cleaned.length > 0 ? cleaned : `雀神_${Math.floor(1000 + Math.random() * 9000)}`;
+    nicknameRef.current = finalName;
+    saveNickname(finalName);
+    setNickname(finalName);
+  }, []);
+
+  const joinRoom = useCallback(
+    async (
+      roomId: RoomId,
+      nicknameOverride?: string,
+    ): Promise<ActionResult<{ player: PlayerInfo; resumed: boolean; roomId: RoomId }>> => {
+      const targetName = (nicknameOverride ?? nicknameRef.current ?? '').trim();
+      // 先清空舊房間殘留訊息，避免兩間房聊天紀錄混雜
+      setMessages([]);
+      setLatestBotChatter(null);
+      setRoom(null);
+      setGameState(null);
+      setSpeakingMap({});
+      currentRoomIdRef.current = roomId;
+
+      const res = await emitWithAck<{ player: PlayerInfo; resumed: boolean; roomId: RoomId }>('room:join', {
+        roomId,
+        nickname: targetName,
         sessionId: sessionIdRef.current,
       });
       if (res.ok && res.data?.player) {
         nicknameRef.current = res.data.player.nickname;
         saveNickname(res.data.player.nickname);
-        hasJoinedOnceRef.current = true;
-        setJoined(true);
+        setNickname(res.data.player.nickname);
+        currentRoomIdRef.current = res.data.roomId;
+        setCurrentRoomId(res.data.roomId);
+      } else {
+        currentRoomIdRef.current = null;
+        setCurrentRoomId(null);
       }
       return res;
     },
     [emitWithAck],
   );
 
-  const sitDown = useCallback((seat: SeatKey) => emitWithAck('seat:sit', { seat }), [emitWithAck]);
-  const standUp = useCallback(() => emitWithAck('seat:stand'), [emitWithAck]);
-  const leaveTableMidGame = useCallback(() => emitWithAck('game:leave-table'), [emitWithAck]);
-  const kickFromSeat = useCallback((seat: SeatKey) => emitWithAck('seat:kick', { seat }), [emitWithAck]);
-
   const leaveRoom = useCallback(async (): Promise<ActionResult> => {
-    const res = await emitWithAck('lobby:leave');
+    const res = await emitWithAck('room:leave');
     if (res.ok) {
-      clearSavedSession();
+      // 保留玩家暱稱讓使用者可以直接在大廳選擇另一間房，同時換發新 sessionId 避免殘留舊狀態
       const nextSession = createFreshSessionId();
       sessionIdRef.current = nextSession;
       setSessionId(nextSession);
-      nicknameRef.current = null;
-      hasJoinedOnceRef.current = false;
-      setJoined(false);
+      currentRoomIdRef.current = null;
+      setCurrentRoomId(null);
+      setRoom(null);
+      setMessages([]);
+      setLatestBotChatter(null);
       setGameState(null);
+      setSpeakingMap({});
       setResumedNotice(null);
     }
     return res;
   }, [emitWithAck]);
+
+  const sitDown = useCallback((seat: SeatKey) => emitWithAck('seat:sit', { seat }), [emitWithAck]);
+  const standUp = useCallback(() => emitWithAck('seat:stand'), [emitWithAck]);
+  const leaveTableMidGame = useCallback(() => emitWithAck('game:leave-table'), [emitWithAck]);
+  const kickFromSeat = useCallback((seat: SeatKey) => emitWithAck('seat:kick', { seat }), [emitWithAck]);
+  const hostMuteSpectator = useCallback(
+    (targetPlayerId: string, muted: boolean) => emitWithAck('voice:host-mute', { targetPlayerId, muted }),
+    [emitWithAck],
+  );
   const addBot = useCallback(
     (seat: SeatKey, difficulty: BotDifficulty) => emitWithAck('bot:add', { seat, difficulty }),
     [emitWithAck],
@@ -338,21 +412,27 @@ export function useSocket(): UseSocketReturn {
     connected,
     resuming,
     sessionId,
-    savedNickname: savedNick,
-    joined,
+    nickname,
+    lobbyRooms,
+    currentRoomId,
+    inRoom: Boolean(currentRoomId),
     resumedNotice,
     kickedNotice,
+    hostMuteNotice,
     room,
     gameState,
     messages,
+    latestBotChatter,
     myPlayer,
     speakingMap,
-    joinLobby,
+    setProfileNickname,
+    joinRoom,
     leaveRoom,
     sitDown,
     standUp,
     leaveTableMidGame,
     kickFromSeat,
+    hostMuteSpectator,
     addBot,
     removeBot,
     fillBots,

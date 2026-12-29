@@ -1,3 +1,26 @@
+export type RoomId = 'room-1' | 'room-2';
+
+export interface RoomSummary {
+  id: RoomId;
+  name: string;
+  subtitle: string;
+  gameStatus: GameStatus;
+  stakes: StakesConfig;
+  hostName: string | null;
+  seatedCount: number;
+  humanSeatedCount: number;
+  botCount: number;
+  spectatorCount: number;
+  onlineCount: number;
+  voiceCount: number;
+  seatedPlayers: Array<{
+    seat: SeatKey;
+    nickname: string;
+    avatarColor: string;
+    isBot?: boolean;
+  }>;
+}
+
 export type SeatKey = 'east' | 'south' | 'west' | 'north';
 
 export const SEAT_ORDER: SeatKey[] = ['east', 'south', 'west', 'north'];
@@ -55,6 +78,8 @@ export interface PlayerInfo {
   botDifficulty?: BotDifficulty;
   inVoice: boolean;
   isMuted: boolean;
+  /** 房長強制將非牌桌上（旁觀者）的麥克風靜音 */
+  isHostMuted?: boolean;
   isSpeaking: boolean;
   hasMic: boolean;
   joinedAt: number;
@@ -70,7 +95,19 @@ export interface ChatMessage {
   timestamp: number;
 }
 
+export interface BotChatterBubble {
+  id: string;
+  senderId: string;
+  senderName: string;
+  avatarColor: string;
+  seat: SeatKey | null;
+  text: string;
+  timestamp: number;
+}
+
 export interface RoomSnapshot {
+  roomId: RoomId;
+  roomName: string;
   hostId: string | null;
   seats: Record<SeatKey, PlayerInfo | null>;
   players: PlayerInfo[];

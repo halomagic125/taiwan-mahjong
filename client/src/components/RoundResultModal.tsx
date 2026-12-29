@@ -181,8 +181,16 @@ export function RoundResultModal({
                         key={`${seatKey}-m-${mIdx}`}
                         className="mr-1 flex items-center gap-0.5 rounded-md border border-emerald-500/30 bg-emerald-950/40 p-0.5"
                       >
-                        {meld.tiles.map((t) => (
-                          <MahjongTile key={t.uid} tile={t} size="xs" />
+                        {meld.tiles.map((t, tIdx) => (
+                          <MahjongTile
+                            key={t.uid}
+                            tile={t}
+                            size="xs"
+                            chiEatenHighlight={
+                              meld.type === 'chi' &&
+                              (meld.claimedTileUid ? t.uid === meld.claimedTileUid : tIdx === 1)
+                            }
+                          />
                         ))}
                       </div>
                     ))}

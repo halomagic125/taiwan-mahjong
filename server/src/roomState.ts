@@ -4,7 +4,10 @@ import {
   ChatMessage,
   GameStatus,
   PlayerInfo,
+  RoomId,
+  RoomMeta,
   RoomSnapshot,
+  RoomSummary,
   SEAT_LABELS,
   SEAT_ORDER,
   STAKES_PRESETS,
@@ -44,6 +47,10 @@ const LOBBY_SEATED_GRACE_MS = 20_000;
 const SPECTATOR_GRACE_MS = 10_000;
 
 export class RoomState {
+  public readonly roomId: RoomId;
+  public readonly roomName: string;
+  public readonly roomSubtitle: string;
+
   /** 以 sessionId 為主鍵儲存玩家 */
   private players = new Map<string, PlayerInfo>();
   /** socketId -> sessionId 對照表 */
@@ -64,6 +71,12 @@ export class RoomState {
   private startedAt?: number;
   private messages: ChatMessage[] = [];
   private colorIndex = 0;
+
+  constructor(meta: RoomMeta) {
+    this.roomId = meta.id;
+    this.roomName = meta.name;
+    this.roomSubtitle = meta.subtitle;
+  }
 
   public addSystemMessage(text: string): ChatMessage {
     const msg: ChatMessage = {
@@ -222,6 +235,7 @@ export class RoomState {
       isConnected: true,
       inVoice: false,
       isMuted: true,
+      isHostMuted: false,
       isSpeaking: false,
       hasMic: false,
       joinedAt: Date.now(),
@@ -240,7 +254,7 @@ export class RoomState {
     if (becameHost) roleHints.push('擔任房長');
     if (seatedCount >= 4) roleHints.push('以觀戰者身份加入');
     const roleHint = roleHints.length > 0 ? `（${roleHints.join('、')}）` : '';
-    const systemMessage = this.addSystemMessage(`${nickname} 進入了牌桌大廳${roleHint}`);
+    const systemMessage = this.addSystemMessage(`${nickname} 進入了「${this.roomName}」${roleHint}`);
     return { player, resumed: false, systemMessage };
   }
 
@@ -351,6 +365,10 @@ export class RoomState {
 
     this.seats[targetSeat] = player.id;
     player.seat = targetSeat;
+    // 入座成為牌桌成員後，自動解除非牌桌旁觀者靜音限制
+    if (player.isHostMuted) {
+      player.isHostMuted = false;
+    }
     this.recomputeGameStatus();
 
     const text = prevSeat
@@ -486,6 +504,7 @@ export class RoomState {
       botDifficulty: 'medium',
       inVoice: false,
       isMuted: true,
+      isHostMuted: false,
       isSpeaking: false,
       hasMic: false,
       joinedAt: Date.now(),
@@ -552,6 +571,7 @@ export class RoomState {
             botDifficulty: 'medium',
             inVoice: false,
             isMuted: true,
+            isHostMuted: false,
             isSpeaking: false,
             hasMic: false,
             joinedAt: Date.now(),
@@ -620,6 +640,7 @@ export class RoomState {
       botDifficulty: difficulty,
       inVoice: false,
       isMuted: true,
+      isHostMuted: false,
       isSpeaking: false,
       hasMic: false,
       joinedAt: Date.now(),
@@ -696,6 +717,7 @@ export class RoomState {
         botDifficulty: difficulty,
         inVoice: false,
         isMuted: true,
+        isHostMuted: false,
         isSpeaking: false,
         hasMic: false,
         joinedAt: Date.now() + addedCount,
@@ -815,25 +837,78 @@ export class RoomState {
     return SEAT_ORDER.map((s) => this.getBotAtSeat(s)).filter((b): b is PlayerInfo => b !== null);
   }
 
+  /** 房長專屬：將「非牌桌上（旁觀聊天者）」的麥克風強制靜音或解除靜音 */
+  public setSpectatorHostMute(
+    requesterSocketId: string,
+    targetPlayerId: string,
+    muted: boolean,
+  ):
+    | {
+        ok: true;
+        targetSocketId: string | null;
+        targetPlayerId: string;
+        muted: boolean;
+        hostNickname: string;
+        systemMessage: ChatMessage;
+      }
+    | { ok: false; error: string } {
+    const requester = this.getPlayerBySocket(requesterSocketId);
+    if (!requester) return { ok: false, error: '尚未加入房間' };
+    if (requester.id !== this.hostId) return { ok: false, error: '只有房長可以管理非牌桌成員的麥克風' };
+
+    const target = this.players.get(targetPlayerId);
+    if (!target || target.isBot || !target.isConnected) {
+      return { ok: false, error: '找不到該名在線成員' };
+    }
+    if (target.id === requester.id) {
+      return { ok: false, error: '無法對自己執行房長靜音' };
+    }
+    if (target.seat !== null) {
+      return { ok: false, error: '只能靜音未在牌桌上的旁觀／聊天成員，無法靜音牌桌上的玩家' };
+    }
+
+    target.isHostMuted = muted;
+    if (muted) {
+      target.isMuted = true;
+      target.isSpeaking = false;
+    }
+
+    const systemMessage = this.addSystemMessage(
+      muted
+        ? `房長「${requester.nickname}」已將旁觀成員「${target.nickname}」的麥克風靜音`
+        : `房長「${requester.nickname}」已解除旁觀成員「${target.nickname}」的麥克風靜音`,
+    );
+
+    return {
+      ok: true,
+      targetSocketId: target.socketId,
+      targetPlayerId: target.id,
+      muted,
+      hostNickname: requester.nickname,
+      systemMessage,
+    };
+  }
+
   /** WebRTC Peer 仍以當前在線 socketId 建立連線 */
   public joinVoice(
     socketId: string,
     isMuted: boolean,
     hasMic: boolean,
-  ): { ok: true; existingPeerSocketIds: string[] } | { ok: false; error: string } {
+  ): { ok: true; existingPeerSocketIds: string[]; forcedMuted: boolean } | { ok: false; error: string } {
     const player = this.getPlayerBySocket(socketId);
-    if (!player) return { ok: false, error: '請先加入大廳' };
+    if (!player) return { ok: false, error: '請先加入房間' };
 
     const existingPeerSocketIds = Array.from(this.players.values())
       .filter((p) => p.id !== player.id && p.inVoice && p.isConnected && p.socketId)
       .map((p) => p.socketId as string);
 
+    const forcedMuted = Boolean(player.isHostMuted && player.seat === null);
     player.inVoice = true;
     player.hasMic = hasMic;
-    player.isMuted = hasMic ? isMuted : true;
+    player.isMuted = forcedMuted ? true : hasMic ? isMuted : true;
     player.isSpeaking = false;
 
-    return { ok: true, existingPeerSocketIds };
+    return { ok: true, existingPeerSocketIds, forcedMuted };
   }
 
   public leaveVoice(socketId: string): boolean {
@@ -848,6 +923,12 @@ export class RoomState {
   public setVoiceMute(socketId: string, isMuted: boolean): boolean {
     const player = this.getPlayerBySocket(socketId);
     if (!player || !player.inVoice) return false;
+    // 若非牌桌成員被房長強制靜音，禁止自行解除靜音
+    if (player.isHostMuted && player.seat === null && !isMuted) {
+      player.isMuted = true;
+      player.isSpeaking = false;
+      return true;
+    }
     player.isMuted = player.hasMic ? isMuted : true;
     if (player.isMuted) {
       player.isSpeaking = false;
@@ -858,7 +939,8 @@ export class RoomState {
   public setVoiceSpeaking(socketId: string, isSpeaking: boolean): { playerId: string; isSpeaking: boolean } | null {
     const player = this.getPlayerBySocket(socketId);
     if (!player || !player.inVoice) return null;
-    const next = player.isMuted ? false : Boolean(isSpeaking);
+    const blocked = player.isMuted || (player.isHostMuted && player.seat === null);
+    const next = blocked ? false : Boolean(isSpeaking);
     if (player.isSpeaking === next) return null;
     player.isSpeaking = next;
     return { playerId: player.id, isSpeaking: next };
@@ -911,6 +993,48 @@ export class RoomState {
     return this.gameStatus;
   }
 
+  public getSummary(): RoomSummary {
+    const seatedPlayers: RoomSummary['seatedPlayers'] = [];
+    let humanSeatedCount = 0;
+    let botCount = 0;
+    for (const seat of SEAT_ORDER) {
+      const sid = this.seats[seat];
+      if (!sid) continue;
+      const p = this.players.get(sid);
+      if (!p) continue;
+      seatedPlayers.push({
+        seat,
+        nickname: p.nickname,
+        avatarColor: p.avatarColor,
+        isBot: p.isBot,
+      });
+      if (p.isBot) botCount += 1;
+      else humanSeatedCount += 1;
+    }
+
+    const allPlayers = Array.from(this.players.values());
+    const spectatorCount = allPlayers.filter((p) => p.seat === null && !p.isBot && p.isConnected).length;
+    const onlineCount = allPlayers.filter((p) => !p.isBot && p.isConnected).length;
+    const voiceCount = allPlayers.filter((p) => p.inVoice && p.isConnected).length;
+    const host = this.hostId ? this.players.get(this.hostId) : null;
+
+    return {
+      id: this.roomId,
+      name: this.roomName,
+      subtitle: this.roomSubtitle,
+      gameStatus: this.gameStatus,
+      stakes: this.stakes,
+      hostName: host?.nickname ?? null,
+      seatedCount: seatedPlayers.length,
+      humanSeatedCount,
+      botCount,
+      spectatorCount,
+      onlineCount,
+      voiceCount,
+      seatedPlayers,
+    };
+  }
+
   public getSnapshot(): RoomSnapshot {
     const seats: Record<SeatKey, PlayerInfo | null> = {
       east: this.seats.east ? (this.players.get(this.seats.east) ?? null) : null,
@@ -923,6 +1047,8 @@ export class RoomState {
     const spectators = players.filter((p) => p.seat === null && p.isConnected);
 
     return {
+      roomId: this.roomId,
+      roomName: this.roomName,
       hostId: this.hostId,
       seats,
       players,

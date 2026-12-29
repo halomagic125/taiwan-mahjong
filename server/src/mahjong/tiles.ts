@@ -121,15 +121,51 @@ export function createFullDeck(): Tile[] {
   return deck;
 }
 
-/** 使用安全隨機數進行 Fisher-Yates 洗牌 */
+/** 模擬真實麻將徹底洗牌：多輪加密 Fisher-Yates + 隨機切牌交錯洗牌（Riffle） */
 export function shuffleTiles(tiles: Tile[]): Tile[] {
-  const arr = [...tiles];
-  for (let i = arr.length - 1; i > 0; i -= 1) {
-    const j = crypto.randomInt(0, i + 1);
-    const tmp = arr[i];
-    arr[i] = arr[j];
-    arr[j] = tmp;
+  let arr = [...tiles];
+
+  const fisherYates = (list: Tile[]) => {
+    for (let i = list.length - 1; i > 0; i -= 1) {
+      const j = crypto.randomInt(0, i + 1);
+      const tmp = list[i];
+      list[i] = list[j];
+      list[j] = tmp;
+    }
+  };
+
+  // 先做兩輪雙向加密洗牌徹底打散原始同花色順序
+  fisherYates(arr);
+  arr.reverse();
+  fisherYates(arr);
+
+  // 再做 5 輪「隨機切牌＋交錯搓牌＋加密 Fisher-Yates」確保牌面完全均勻分散
+  for (let round = 0; round < 5; round += 1) {
+    const cut = crypto.randomInt(Math.floor(arr.length * 0.3), Math.floor(arr.length * 0.7));
+    const left = arr.slice(0, cut);
+    const right = arr.slice(cut);
+    const riffled: Tile[] = [];
+    let li = 0;
+    let ri = 0;
+
+    while (li < left.length || ri < right.length) {
+      const takeLeft =
+        li < left.length && (ri >= right.length || crypto.randomInt(0, 2) === 0);
+      if (takeLeft) {
+        const chunk = Math.min(crypto.randomInt(1, 3), left.length - li);
+        for (let k = 0; k < chunk; k += 1) riffled.push(left[li++]);
+      } else {
+        const chunk = Math.min(crypto.randomInt(1, 3), right.length - ri);
+        for (let k = 0; k < chunk; k += 1) riffled.push(right[ri++]);
+      }
+    }
+
+    // 隨機轉切牌山起點
+    const rot = crypto.randomInt(0, riffled.length);
+    arr = [...riffled.slice(rot), ...riffled.slice(0, rot)];
+    fisherYates(arr);
   }
+
   return arr;
 }
 

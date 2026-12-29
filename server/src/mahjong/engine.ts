@@ -1030,6 +1030,7 @@ export class MahjongEngine {
         type: 'pong',
         tiles: meldTiles,
         fromSeat: discarderSeat,
+        claimedTileUid: cleanTile.uid,
       });
       this.turnSeat = chosenSeat;
       this.phase = 'playing_discard';
@@ -1053,6 +1054,7 @@ export class MahjongEngine {
         type: 'minggang',
         tiles: meldTiles,
         fromSeat: discarderSeat,
+        claimedTileUid: cleanTile.uid,
       });
       this.turnSeat = chosenSeat;
       this.phase = 'playing_discard';
@@ -1066,11 +1068,14 @@ export class MahjongEngine {
       const [c1, c2] = chosenDecision.chiConsumeCodes;
       const t1 = this.removeTilesByCode(chosenSeat, c1, 1);
       const t2 = this.removeTilesByCode(chosenSeat, c2, 1);
-      const meldTiles = sortTiles([...t1, ...t2, cleanTile]);
+      // 台灣麻將慣例：吃進來的那張牌固定放在 3 張順子的「正中間」
+      const ownPair = sortTiles([...t1, ...t2]);
+      const meldTiles = ownPair.length === 2 ? [ownPair[0], cleanTile, ownPair[1]] : sortTiles([...ownPair, cleanTile]);
       this.melds[chosenSeat].push({
         type: 'chi',
         tiles: meldTiles,
         fromSeat: discarderSeat,
+        claimedTileUid: cleanTile.uid,
       });
       this.turnSeat = chosenSeat;
       this.phase = 'playing_discard';

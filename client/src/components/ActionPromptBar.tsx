@@ -13,8 +13,11 @@ import { MahjongTile } from './MahjongTile';
 interface ActionPromptBarProps {
   claimPrompt: ClientClaimPrompt | null;
   selfActions: SelfActionOptions | null;
+  promptAngangCodes: TileCode[];
+  promptJiagangCodes: TileCode[];
   tingMode: boolean;
   onToggleTingMode: () => void;
+  onDeferKongs: () => void;
   onClaim: (decision: ClaimDecision) => void;
   onReplaceFlower: () => void;
   onZimo: () => void;
@@ -26,8 +29,11 @@ const TOTAL_CLAIM_MS = 12_000;
 export function ActionPromptBar({
   claimPrompt,
   selfActions,
+  promptAngangCodes,
+  promptJiagangCodes,
   tingMode,
   onToggleTingMode,
+  onDeferKongs,
   onClaim,
   onReplaceFlower,
   onZimo,
@@ -219,9 +225,14 @@ export function ActionPromptBar({
     );
   }
 
-  // 3. 輪到自己出牌時的自摸／聽牌／暗槓／加槓按鈕列
+  // 3. 輪到自己出牌時的自摸／聽牌／首次暗槓／首次加槓按鈕列
   if (selfActions) {
     const canTing = selfActions.tingOptions.length > 0;
+    const hasFirstTimeKong = promptAngangCodes.length > 0 || promptJiagangCodes.length > 0;
+    if (!selfActions.canZimo && !canTing && !hasFirstTimeKong) {
+      return null;
+    }
+
     return (
       <div
         className={`mx-auto flex w-full max-w-2xl flex-wrap items-center justify-between gap-2 rounded-2xl border px-3.5 py-2 shadow-xl backdrop-blur-md ${
@@ -263,7 +274,7 @@ export function ActionPromptBar({
           )}
 
           {!tingMode &&
-            selfActions.angangCodes.map((code) => (
+            promptAngangCodes.map((code) => (
               <button
                 key={`an-${code}`}
                 type="button"
@@ -275,7 +286,7 @@ export function ActionPromptBar({
             ))}
 
           {!tingMode &&
-            selfActions.jiagangCodes.map((code) => (
+            promptJiagangCodes.map((code) => (
               <button
                 key={`jia-${code}`}
                 type="button"
@@ -285,6 +296,16 @@ export function ActionPromptBar({
                 加槓（{getCodeLabel(code)}）
               </button>
             ))}
+
+          {!tingMode && hasFirstTimeKong && (
+            <button
+              type="button"
+              onClick={onDeferKongs}
+              className="rounded-xl border border-stone-600 bg-stone-800 px-3 py-2 text-xs font-bold text-stone-200 transition hover:bg-stone-700 active:scale-95"
+            >
+              先不槓（放旁邊）
+            </button>
+          )}
         </div>
       </div>
     );

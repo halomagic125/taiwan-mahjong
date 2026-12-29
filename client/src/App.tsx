@@ -4,11 +4,19 @@ import { ChatPanel } from './components/ChatPanel';
 import { MahjongGameBoard } from './components/MahjongGameBoard';
 import { MahjongTable } from './components/MahjongTable';
 import { NicknameModal } from './components/NicknameModal';
+import { RoomLobby } from './components/RoomLobby';
 import { SpectatorList } from './components/SpectatorList';
 import { VoiceControls } from './components/VoiceControls';
 import { useSocket } from './hooks/useSocket';
 import { useWebRTC } from './hooks/useWebRTC';
-import { SEAT_LABELS, STAKES_PRESETS, type BotDifficulty, type SeatKey, type StakesPresetId } from './types/lobby';
+import {
+  SEAT_LABELS,
+  STAKES_PRESETS,
+  type BotDifficulty,
+  type RoomId,
+  type SeatKey,
+  type StakesPresetId,
+} from './types/lobby';
 import type { ClaimDecision, TileCode } from './types/mahjong';
 import { setSoundEnabled } from './utils/sound';
 
@@ -18,21 +26,26 @@ export function App() {
     connected,
     resuming,
     sessionId,
-    savedNickname,
-    joined,
+    nickname,
+    lobbyRooms,
+    inRoom,
     resumedNotice,
     kickedNotice,
+    hostMuteNotice,
     room,
     gameState,
     messages,
+    latestBotChatter,
     myPlayer,
     speakingMap,
-    joinLobby,
+    setProfileNickname,
+    joinRoom,
     leaveRoom,
     sitDown,
     standUp,
     leaveTableMidGame,
     kickFromSeat,
+    hostMuteSpectator,
     addBot,
     removeBot,
     fillBots,
@@ -51,6 +64,15 @@ export function App() {
     sendChat,
   } = useSocket();
 
+  const isHostMuted = Boolean(myPlayer?.isHostMuted && !myPlayer?.seat);
+
+  const hostMutedSocketIds = useMemo(() => {
+    if (!room) return [];
+    return room.players
+      .filter((p) => p.isHostMuted && !p.seat && p.socketId)
+      .map((p) => p.socketId as string);
+  }, [room]);
+
   const {
     voiceState,
     isMuted,
@@ -63,16 +85,18 @@ export function App() {
     leaveVoice,
     toggleMute,
     unlockAudio,
-  } = useWebRTC(socket, joined);
+  } = useWebRTC(socket, inRoom, isHostMuted, hostMutedSocketIds);
 
   const [toast, setToast] = useState<string | null>(null);
   const [sfxOn, setSfxOn] = useState(true);
+  const [editingNickname, setEditingNickname] = useState(false);
+  const [joiningRoomId, setJoiningRoomId] = useState<RoomId | null>(null);
 
   const showToast = useCallback((text: string) => {
     setToast(text);
     window.setTimeout(() => {
       setToast((current) => (current === text ? null : current));
-    }, 3200);
+    }, 3400);
   }, []);
 
   useEffect(() => {
@@ -87,6 +111,12 @@ export function App() {
     }
   }, [kickedNotice, showToast]);
 
+  useEffect(() => {
+    if (hostMuteNotice) {
+      showToast(hostMuteNotice.text);
+    }
+  }, [hostMuteNotice, showToast]);
+
   const handleToggleSfx = () => {
     setSfxOn((prev) => {
       const next = !prev;
@@ -100,9 +130,9 @@ export function App() {
     if (!sessionId) return speakingMap;
     return {
       ...speakingMap,
-      [sessionId]: isLocalSpeaking,
+      [sessionId]: isHostMuted ? false : isLocalSpeaking,
     };
-  }, [isLocalSpeaking, sessionId, speakingMap]);
+  }, [isHostMuted, isLocalSpeaking, sessionId, speakingMap]);
 
   const inVoiceTotalCount = useMemo(() => {
     if (!room) return 0;
@@ -110,19 +140,32 @@ export function App() {
   }, [room]);
 
   const onlineCount = useMemo(() => {
-    if (!room) return 0;
-    return room.players.filter((p) => !p.isBot && p.isConnected).length;
-  }, [room]);
+    if (inRoom && room) {
+      return room.players.filter((p) => !p.isBot && p.isConnected).length;
+    }
+    return lobbyRooms.reduce((acc, r) => acc + r.onlineCount, 0);
+  }, [inRoom, lobbyRooms, room]);
 
   const botCount = useMemo(() => {
     if (!room) return 0;
     return room.players.filter((p) => p.isBot).length;
   }, [room]);
 
-  const handleJoinLobby = async (nickname: string) => {
-    const res = await joinLobby(nickname);
-    if (!res.ok) {
-      throw new Error(res.error || '加入大廳失敗');
+  const handleConfirmNickname = async (inputName: string) => {
+    setProfileNickname(inputName);
+    setEditingNickname(false);
+  };
+
+  const handleEnterRoom = async (roomId: RoomId) => {
+    if (!nickname) {
+      setEditingNickname(true);
+      return;
+    }
+    setJoiningRoomId(roomId);
+    const res = await joinRoom(roomId, nickname);
+    setJoiningRoomId(null);
+    if (!res.ok && res.error) {
+      showToast(res.error);
     }
   };
 
@@ -138,7 +181,7 @@ export function App() {
 
   const handleLeaveTable = async () => {
     const confirmed = window.confirm(
-      '確定要中途離桌嗎？\n若桌上還有其他牌友，您的位置將改由中級電腦代打接手；若無其他真人則直接返回大廳。',
+      '確定要中途離桌嗎？\n若桌上還有其他牌友，您的位置將改由中級電腦代打接手；若無其他真人則直接返回房間桌邊。',
     );
     if (!confirmed) return;
     const res = await leaveTableMidGame();
@@ -153,8 +196,8 @@ export function App() {
     const isPlayingSeated = Boolean(room?.gameStatus === 'playing' && myPlayer?.seat);
     const confirmed = window.confirm(
       isPlayingSeated
-        ? '目前正在打牌中，確定要退出房間嗎？\n若桌上還有其他牌友，您的座位將改由電腦代打接手。'
-        : '確定要退出房間並回到大廳入口嗎？',
+        ? '目前正在打牌中，確定要離開房間回到雙房大廳嗎？\n若桌上還有其他牌友，您的座位將改由電腦代打接手。'
+        : '確定要離開目前房間並回到雙房大廳嗎？',
     );
     if (!confirmed) return;
 
@@ -163,13 +206,20 @@ export function App() {
     if (!res.ok && res.error) {
       showToast(res.error);
     } else {
-      showToast('您已退出房間');
+      showToast('已返回雙房大廳');
     }
   };
 
   const handleKick = async (seat: SeatKey) => {
     const res = await kickFromSeat(seat);
     if (!res.ok && res.error) showToast(res.error);
+  };
+
+  const handleHostMuteSpectator = async (targetPlayerId: string, muted: boolean) => {
+    const res = await hostMuteSpectator(targetPlayerId, muted);
+    if (!res.ok && res.error) {
+      showToast(res.error);
+    }
   };
 
   const handleAddBot = async (seat: SeatKey, difficulty: BotDifficulty) => {
@@ -252,38 +302,55 @@ export function App() {
     if (!res.ok && res.error) showToast(res.error);
   };
 
+  const isPlayingBoard = Boolean(inRoom && room?.gameStatus === 'playing' && gameState);
+  const showNicknameModal = (!nickname || editingNickname) && !resuming;
+
   return (
     <div className="flex h-dvh w-full flex-col overflow-hidden bg-stone-950 text-stone-100">
       {/* 重整自動恢復連線中畫面 */}
-      {!joined && resuming && (
+      {!inRoom && resuming && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/90 backdrop-blur-md">
           <div className="rounded-2xl border border-emerald-500/30 bg-stone-900 px-6 py-5 text-center shadow-2xl">
             <div className="mx-auto mb-3 h-8 w-8 animate-spin rounded-full border-2 border-emerald-400 border-t-transparent" />
-            <p className="text-sm font-bold text-emerald-200">正在恢復您的座位與手牌...</p>
+            <p className="text-sm font-bold text-emerald-200">正在恢復您的房間與座位狀態...</p>
           </div>
         </div>
       )}
 
       {/* 進入大廳前的暱稱設定彈窗 */}
-      {!joined && !resuming && (
-        <NicknameModal connected={connected} initialNickname={savedNickname} onSubmit={handleJoinLobby} />
+      {showNicknameModal && (
+        <NicknameModal connected={connected} initialNickname={nickname} onSubmit={handleConfirmNickname} />
       )}
 
       {/* 錯誤／操作提示浮動條 */}
       {toast && (
-        <div className="fixed left-1/2 top-16 z-40 -translate-x-1/2 rounded-xl border border-amber-400/50 bg-stone-900/95 px-4 py-2 text-sm font-medium text-amber-200 shadow-xl">
+        <div className="fixed left-1/2 top-16 z-40 -translate-x-1/2 rounded-xl border border-amber-400/50 bg-stone-900/95 px-4 py-2 text-center text-sm font-medium text-amber-200 shadow-xl">
           {toast}
         </div>
       )}
 
-      {/* 頂部導覽列（手機版精簡高度以留給牌桌更多空間） */}
+      {/* 頂部導覽列 */}
       <header className="flex shrink-0 items-center justify-between gap-1.5 border-b border-stone-800 bg-stone-900/95 px-2.5 py-1.5 sm:gap-2 sm:px-5 sm:py-2.5">
         <div className="flex min-w-0 items-center gap-2">
           <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-amber-400/50 bg-emerald-900 text-xs font-black text-amber-300 sm:h-8 sm:w-8 sm:text-sm">
             發
           </div>
           <div className="min-w-0">
-            <h1 className="truncate text-xs font-bold tracking-wide text-amber-100 sm:text-base">台灣麻將（16 張）</h1>
+            <div className="flex items-center gap-1.5">
+              <h1 className="truncate text-xs font-bold tracking-wide text-amber-100 sm:text-base">
+                台灣麻將（16 張）
+              </h1>
+              {inRoom && room?.roomName && (
+                <span className="shrink-0 rounded-md border border-emerald-400/45 bg-emerald-950/80 px-1.5 py-0.5 text-[10px] font-bold text-emerald-200 sm:text-xs">
+                  {room.roomName}
+                </span>
+              )}
+              {!inRoom && (
+                <span className="hidden shrink-0 rounded-md border border-amber-400/35 bg-amber-950/60 px-1.5 py-0.5 text-[10px] font-bold text-amber-200 sm:inline">
+                  雙房大廳
+                </span>
+              )}
+            </div>
             <div className="flex items-center gap-1.5 text-[10px] text-stone-400 sm:gap-2 sm:text-[11px]">
               <span className="inline-flex items-center gap-1">
                 {connected ? (
@@ -297,14 +364,16 @@ export function App() {
               <span className="inline-flex items-center gap-1">
                 <Users className="h-3 w-3 text-amber-300" />
                 <span>
-                  {onlineCount}人{botCount > 0 ? `・電腦${botCount}` : ''}
+                  {inRoom
+                    ? `房內 ${onlineCount}人${botCount > 0 ? `・電腦${botCount}` : ''}`
+                    : `大廳在線 ${onlineCount}人`}
                 </span>
               </span>
             </div>
           </div>
         </div>
 
-        {/* 右側音效開關、身份與離座 */}
+        {/* 右側音效開關、身份與返回大廳 */}
         <div className="flex items-center gap-2">
           <button
             type="button"
@@ -320,12 +389,14 @@ export function App() {
             <span className="hidden sm:inline">{sfxOn ? '音效開' : '音效關'}</span>
           </button>
 
-          {myPlayer && (
+          {inRoom && myPlayer && (
             <>
               <div className="flex items-center gap-2 rounded-xl border border-stone-700/80 bg-stone-800/80 px-2.5 py-1.5 text-xs">
                 <span
                   style={{ backgroundColor: myPlayer.avatarColor }}
-                  className={`h-2.5 w-2.5 rounded-full ${isLocalSpeaking ? 'ring-2 ring-emerald-400' : ''}`}
+                  className={`h-2.5 w-2.5 rounded-full ${
+                    !isHostMuted && isLocalSpeaking ? 'ring-2 ring-emerald-400' : ''
+                  }`}
                 />
                 {room?.hostId === myPlayer.id && (
                   <span className="inline-flex items-center gap-0.5 rounded bg-amber-400 px-1 py-0.5 text-[9px] font-black text-stone-950">
@@ -341,7 +412,7 @@ export function App() {
                     myPlayer.seat ? 'bg-amber-500/20 text-amber-300' : 'bg-stone-700 text-stone-300'
                   }`}
                 >
-                  {myPlayer.seat ? SEAT_LABELS[myPlayer.seat] : '觀戰者'}
+                  {myPlayer.seat ? SEAT_LABELS[myPlayer.seat] : '旁觀聊天'}
                 </span>
               </div>
 
@@ -359,114 +430,131 @@ export function App() {
               <button
                 type="button"
                 onClick={handleLeaveRoom}
-                title="退出房間並回到入口畫面"
+                title="離開目前房間並回到雙房大廳"
                 className="flex items-center gap-1 rounded-xl border border-rose-500/45 bg-rose-950/55 px-2 py-1.5 text-[11px] font-bold text-rose-200 transition hover:border-rose-400 hover:bg-rose-900/75 active:scale-95 sm:px-2.5 sm:text-xs"
               >
                 <DoorOpen className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">退出房間</span>
-                <span className="sm:hidden">退出</span>
+                <span className="hidden sm:inline">返回大廳</span>
+                <span className="sm:hidden">大廳</span>
               </button>
             </>
           )}
         </div>
       </header>
 
-      {/* 主內容區：左側牌桌與語音、右側聊天室 */}
-      <div className="flex min-h-0 flex-1 overflow-hidden">
-        <main
-          className={`flex min-h-0 flex-1 flex-col gap-1.5 px-1.5 pb-11 pt-1 sm:gap-3 sm:px-5 sm:pt-2.5 lg:pb-4 ${
-            room?.gameStatus === 'playing' && gameState ? 'overflow-hidden' : 'custom-scrollbar overflow-y-auto'
-          }`}
-        >
-          {/* 語音控制列（牌局進行中在手機版自動精簡為單行） */}
-          <div className="shrink-0">
-            <VoiceControls
-              voiceState={voiceState}
-              isMuted={isMuted}
-              hasMic={hasMic}
-              isLocalSpeaking={isLocalSpeaking}
-              connectedPeerCount={connectedPeerCount}
-              inVoiceTotalCount={inVoiceTotalCount}
-              voiceError={voiceError}
-              audioBlocked={audioBlocked}
-              compact={Boolean(room?.gameStatus === 'playing' && gameState)}
-              onJoinVoice={joinVoice}
-              onLeaveVoice={leaveVoice}
-              onToggleMute={toggleMute}
-              onUnlockAudio={unlockAudio}
-            />
-          </div>
-
-          {/* 牌桌大廳或正式 16 張麻將牌局 */}
-          <div
-            className={`flex min-h-0 flex-1 ${
-              room?.gameStatus === 'playing' && gameState ? 'items-stretch' : 'items-center justify-center'
+      {/* 主內容區：未進房顯示雙房大廳；進房後顯示獨立麻將桌＋語音＋聊天室 */}
+      {!inRoom ? (
+        <RoomLobby
+          nickname={nickname ?? '玩家'}
+          rooms={lobbyRooms}
+          connected={connected}
+          joiningRoomId={joiningRoomId}
+          onEnterRoom={handleEnterRoom}
+          onEditNickname={() => setEditingNickname(true)}
+        />
+      ) : (
+        <div className="flex min-h-0 flex-1 overflow-hidden">
+          <main
+            className={`flex min-h-0 flex-1 flex-col gap-1 pt-0.5 sm:gap-3 sm:px-5 sm:pt-2.5 lg:pb-4 ${
+              isPlayingBoard
+                ? 'overflow-hidden px-0.5 pb-10'
+                : 'custom-scrollbar overflow-y-auto px-1.5 pb-11'
             }`}
           >
-            {room?.gameStatus === 'playing' && gameState ? (
-              <MahjongGameBoard
-                gameState={gameState}
-                seatPlayers={room.seats}
-                messages={messages}
-                myPlayerId={sessionId}
-                mySeat={myPlayer?.seat ?? null}
-                speakingMap={mergedSpeakingMap}
-                onRollSeatDice={handleRollSeatDice}
-                onPickSeatWind={handlePickSeatWind}
-                onDiscard={handleDiscard}
-                onDeclareTing={handleDeclareTing}
-                onReplaceFlower={handleReplaceFlower}
-                onClaim={handleClaim}
-                onZimo={handleZimo}
-                onSelfKong={handleSelfKong}
-                onNextRound={handleNextRound}
-                onLeaveTable={handleLeaveTable}
-                onReturnToLobby={handleReturnToLobby}
-              />
-            ) : (
-              <MahjongTable
-                seats={
-                  room?.seats ?? {
-                    east: null,
-                    south: null,
-                    west: null,
-                    north: null,
-                  }
-                }
-                gameStatus={room?.gameStatus ?? 'waiting'}
-                hostId={room?.hostId ?? null}
-                stakes={room?.stakes ?? STAKES_PRESETS['30_10']}
-                myPlayerId={sessionId}
-                mySeat={myPlayer?.seat ?? null}
-                speakingMap={mergedSpeakingMap}
-                onSit={handleSit}
-                onStand={handleStand}
-                onKick={handleKick}
-                onAddBot={handleAddBot}
-                onRemoveBot={handleRemoveBot}
-                onFillBots={handleFillBots}
-                onSetStakes={handleSetStakes}
-                onStartGame={handleStartGame}
-              />
-            )}
-          </div>
-
-          {/* 觀戰者名單（牌局進行中且無觀戰者時自動隱藏，把完整高度讓給牌桌） */}
-          {!(room?.gameStatus === 'playing' && gameState && (room?.spectators.length ?? 0) === 0) && (
-            <div className={room?.gameStatus === 'playing' && gameState ? 'hidden shrink-0 lg:block' : 'shrink-0'}>
-              <SpectatorList
-                spectators={room?.spectators ?? []}
-                hostId={room?.hostId ?? null}
-                myPlayerId={sessionId}
-                speakingMap={mergedSpeakingMap}
+            {/* 語音控制列 */}
+            <div className="shrink-0">
+              <VoiceControls
+                voiceState={voiceState}
+                isMuted={isMuted}
+                isHostMuted={isHostMuted}
+                hasMic={hasMic}
+                isLocalSpeaking={!isHostMuted && isLocalSpeaking}
+                connectedPeerCount={connectedPeerCount}
+                inVoiceTotalCount={inVoiceTotalCount}
+                voiceError={voiceError}
+                audioBlocked={audioBlocked}
+                compact={isPlayingBoard}
+                onJoinVoice={joinVoice}
+                onLeaveVoice={leaveVoice}
+                onToggleMute={toggleMute}
+                onUnlockAudio={unlockAudio}
               />
             </div>
-          )}
-        </main>
 
-        {/* 即時聊天室（桌面右側、手機底部可收合） */}
-        <ChatPanel messages={messages} myPlayerId={sessionId} onSend={handleSendChat} />
-      </div>
+            {/* 該房間的單一麻將桌或正式 16 張牌局 */}
+            <div
+              className={`flex min-h-0 flex-1 ${
+                isPlayingBoard ? 'items-stretch' : 'items-center justify-center'
+              }`}
+            >
+              {isPlayingBoard && gameState && room ? (
+                <MahjongGameBoard
+                  gameState={gameState}
+                  seatPlayers={room.seats}
+                  messages={messages}
+                  latestBotChatter={latestBotChatter}
+                  myPlayerId={sessionId}
+                  mySeat={myPlayer?.seat ?? null}
+                  speakingMap={mergedSpeakingMap}
+                  onRollSeatDice={handleRollSeatDice}
+                  onPickSeatWind={handlePickSeatWind}
+                  onDiscard={handleDiscard}
+                  onDeclareTing={handleDeclareTing}
+                  onReplaceFlower={handleReplaceFlower}
+                  onClaim={handleClaim}
+                  onZimo={handleZimo}
+                  onSelfKong={handleSelfKong}
+                  onNextRound={handleNextRound}
+                  onLeaveTable={handleLeaveTable}
+                  onReturnToLobby={handleReturnToLobby}
+                />
+              ) : (
+                <MahjongTable
+                  seats={
+                    room?.seats ?? {
+                      east: null,
+                      south: null,
+                      west: null,
+                      north: null,
+                    }
+                  }
+                  gameStatus={room?.gameStatus ?? 'waiting'}
+                  hostId={room?.hostId ?? null}
+                  stakes={room?.stakes ?? STAKES_PRESETS['30_10']}
+                  myPlayerId={sessionId}
+                  mySeat={myPlayer?.seat ?? null}
+                  speakingMap={mergedSpeakingMap}
+                  onSit={handleSit}
+                  onStand={handleStand}
+                  onKick={handleKick}
+                  onAddBot={handleAddBot}
+                  onRemoveBot={handleRemoveBot}
+                  onFillBots={handleFillBots}
+                  onSetStakes={handleSetStakes}
+                  onStartGame={handleStartGame}
+                />
+              )}
+            </div>
+
+            {/* 旁觀／聊天成員名單（非牌桌上成員；房長可在此一鍵靜音／解除靜音其麥克風） */}
+            {!(isPlayingBoard && (room?.spectators.length ?? 0) === 0) && (
+              <div className="shrink-0">
+                <SpectatorList
+                  spectators={room?.spectators ?? []}
+                  hostId={room?.hostId ?? null}
+                  myPlayerId={sessionId}
+                  speakingMap={mergedSpeakingMap}
+                  compact={isPlayingBoard}
+                  onHostMute={handleHostMuteSpectator}
+                />
+              </div>
+            )}
+          </main>
+
+          {/* 該房間獨立的即時聊天室 */}
+          <ChatPanel messages={messages} myPlayerId={sessionId} onSend={handleSendChat} />
+        </div>
+      )}
     </div>
   );
 }

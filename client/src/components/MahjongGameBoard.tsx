@@ -1,15 +1,16 @@
-import { Bot, Clock, Coins, Flame, Flower2, Lock, LogOut, MessageCircle, RotateCcw, Send, Volume2, WifiOff } from 'lucide-react';
+import { Bot, Clock, Coins, Flame, Flower2, Lock, LogOut, MessageCircle, RotateCcw, Send, Sparkles, Volume2, WifiOff } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BOT_DIFFICULTY_LABELS,
   SEAT_LABELS,
   SEAT_ORDER,
   SEAT_SHORT_LABELS,
+  type BotChatterBubble,
   type ChatMessage,
   type PlayerInfo,
   type SeatKey,
 } from '../types/lobby';
-import { getCodeLabel, type ClaimDecision, type ClientGameState, type GameEventLog, type Meld, type TileCode } from '../types/mahjong';
+import { getCodeLabel, type ClaimDecision, type ClientGameState, type GameEventLog, type Meld, type Tile, type TileCode } from '../types/mahjong';
 import { playGameEventSound, playSelectSound } from '../utils/sound';
 import { ActionEffectOverlay } from './ActionEffectOverlay';
 import { ActionPromptBar } from './ActionPromptBar';
@@ -23,6 +24,7 @@ interface MahjongGameBoardProps {
   gameState: ClientGameState;
   seatPlayers: Record<SeatKey, PlayerInfo | null>;
   messages: ChatMessage[];
+  latestBotChatter: BotChatterBubble | null;
   myPlayerId: string | null;
   mySeat: SeatKey | null;
   speakingMap: Record<string, boolean>;
@@ -57,6 +59,22 @@ function getRelativeSeats(baseSeat: SeatKey): {
   };
 }
 
+const SEAT_FLOWER_NUM: Record<SeatKey, number> = {
+  east: 1,
+  south: 2,
+  west: 3,
+  north: 4,
+};
+
+/** 判斷這張花牌對該座位而言是否為「有台」的正花或四季／四君子花槓 */
+function isScoringFlower(tile: Tile, seat: SeatKey, allFlowers: Tile[]): boolean {
+  const num = tile.rank <= 4 ? tile.rank : tile.rank - 4;
+  if (num === SEAT_FLOWER_NUM[seat]) return true;
+  if (tile.rank <= 4 && allFlowers.filter((f) => f.rank <= 4).length === 4) return true;
+  if (tile.rank >= 5 && allFlowers.filter((f) => f.rank >= 5).length === 4) return true;
+  return false;
+}
+
 function MeldBadge({ meld, isOwner }: { meld: Meld; isOwner: boolean }) {
   const label =
     meld.type === 'chi'
@@ -72,7 +90,17 @@ function MeldBadge({ meld, isOwner }: { meld: Meld; isOwner: boolean }) {
       <span className="mr-0.5 text-[9px] font-bold text-amber-300">{label}</span>
       {meld.tiles.map((t, i) => {
         const hideFace = meld.type === 'angang' && (!isOwner || i !== 0);
-        return <MahjongTile key={t.uid} tile={t} faceDown={hideFace} size="xs" />;
+        const isEatenMiddle =
+          meld.type === 'chi' && (meld.claimedTileUid ? t.uid === meld.claimedTileUid : i === 1);
+        return (
+          <MahjongTile
+            key={t.uid}
+            tile={t}
+            faceDown={hideFace}
+            size="xs"
+            chiEatenHighlight={isEatenMiddle}
+          />
+        );
       })}
     </div>
   );
@@ -82,6 +110,7 @@ export function MahjongGameBoard({
   gameState,
   seatPlayers,
   messages,
+  latestBotChatter,
   myPlayerId,
   mySeat,
   speakingMap,
@@ -99,6 +128,7 @@ export function MahjongGameBoard({
 }: MahjongGameBoardProps) {
   const [selectedTileUid, setSelectedTileUid] = useState<string | null>(null);
   const [tingMode, setTingMode] = useState(false);
+  const [deferredKongKeys, setDeferredKongKeys] = useState<string[]>([]);
   const [now, setNow] = useState(() => Date.now());
   const [activeEffect, setActiveEffect] = useState<GameEventLog | null>(null);
   const [showWinOverlay, setShowWinOverlay] = useState(false);
@@ -108,23 +138,16 @@ export function MahjongGameBoard({
 
   const lastHandledEventIdRef = useRef<string | null>(null);
   const lastBubbleMsgIdRef = useRef<string | null>(messages[messages.length - 1]?.id ?? null);
+  const lastBotChatterIdRef = useRef<string | null>(latestBotChatter?.id ?? null);
   const effectTimerRef = useRef<number | null>(null);
   const resultDelayTimerRef = useRef<number | null>(null);
   const bubbleTimersRef = useRef<Map<string, number>>(new Map());
   const handScrollRef = useRef<HTMLDivElement | null>(null);
 
-  // 監聽聊天室新訊息，在該玩家頭像旁顯示短暫對話氣泡
-  useEffect(() => {
-    const latest = messages[messages.length - 1];
-    if (!latest || latest.id === lastBubbleMsgIdRef.current) return;
-    lastBubbleMsgIdRef.current = latest.id;
-    if (latest.type !== 'user' || !latest.senderId) return;
-
-    const senderId = latest.senderId;
-    const msgId = latest.id;
+  const showSeatBubble = (senderId: string, msgId: string, text: string, durationMs = 4000) => {
     setSeatBubbles((prev) => ({
       ...prev,
-      [senderId]: { id: msgId, text: latest.text },
+      [senderId]: { id: msgId, text },
     }));
 
     const oldTimer = bubbleTimersRef.current.get(senderId);
@@ -137,9 +160,25 @@ export function MahjongGameBoard({
         delete next[senderId];
         return next;
       });
-    }, 4200);
+    }, durationMs);
     bubbleTimersRef.current.set(senderId, timer);
+  };
+
+  // 監聽真人聊天室新訊息，在該玩家頭像旁顯示短暫對話氣泡
+  useEffect(() => {
+    const latest = messages[messages.length - 1];
+    if (!latest || latest.id === lastBubbleMsgIdRef.current) return;
+    lastBubbleMsgIdRef.current = latest.id;
+    if (latest.type !== 'user' || !latest.senderId) return;
+    showSeatBubble(latest.senderId, latest.id, latest.text, 4000);
   }, [messages]);
+
+  // 監聽電腦專屬牌桌垃圾話（僅在牌桌上顯示約 4 秒，不洗版右側聊天室）
+  useEffect(() => {
+    if (!latestBotChatter || latestBotChatter.id === lastBotChatterIdRef.current) return;
+    lastBotChatterIdRef.current = latestBotChatter.id;
+    showSeatBubble(latestBotChatter.senderId, latestBotChatter.id, latestBotChatter.text, 4000);
+  }, [latestBotChatter]);
 
   useEffect(() => {
     return () => {
@@ -236,6 +275,33 @@ export function MahjongGameBoard({
     }
   }, [isMyTurnToDiscard, gameState.turnSeat, gameState.roundNumber]);
 
+  // 新一局開始時清空「已收旁邊的槓牌紀錄」
+  useEffect(() => {
+    setDeferredKongKeys([]);
+  }, [gameState.roundNumber]);
+
+  // 區分「第一次出現的可槓牌（放中央正常選）」與「之後收在旁邊自由選的槓牌」
+  const { promptAngangCodes, promptJiagangCodes, sideAngangCodes, sideJiagangCodes } = useMemo(() => {
+    const deferred = new Set(deferredKongKeys);
+    const allAn = gameState.selfActions?.angangCodes ?? [];
+    const allJia = gameState.selfActions?.jiagangCodes ?? [];
+    return {
+      promptAngangCodes: allAn.filter((c) => !deferred.has(`angang:${c}`)),
+      promptJiagangCodes: allJia.filter((c) => !deferred.has(`jiagang:${c}`)),
+      sideAngangCodes: allAn.filter((c) => deferred.has(`angang:${c}`)),
+      sideJiagangCodes: allJia.filter((c) => deferred.has(`jiagang:${c}`)),
+    };
+  }, [deferredKongKeys, gameState.selfActions?.angangCodes, gameState.selfActions?.jiagangCodes]);
+
+  const deferCurrentPromptKongs = () => {
+    const toAdd = [
+      ...promptAngangCodes.map((c) => `angang:${c}`),
+      ...promptJiagangCodes.map((c) => `jiagang:${c}`),
+    ];
+    if (toAdd.length === 0) return;
+    setDeferredKongKeys((prev) => Array.from(new Set([...prev, ...toAdd])));
+  };
+
   const tingDiscardMap = useMemo(() => {
     const map = new Map<TileCode, TileCode[]>();
     const opts = gameState.selfActions?.tingOptions ?? [];
@@ -304,6 +370,8 @@ export function MahjongGameBoard({
 
     if (selectedTileUid === tileUid) {
       setSelectedTileUid(null);
+      // 若第一次跳出暗槓／加槓時沒槓直接出牌，之後就把該槓自動收在旁邊
+      deferCurrentPromptKongs();
       onDiscard(tileUid);
     } else {
       playSelectSound();
@@ -332,17 +400,17 @@ export function MahjongGameBoard({
 
     return (
       <div
-        className={`rounded-xl border px-2 py-1.5 transition ${
+        className={`rounded-lg border px-1 py-1 transition sm:rounded-xl sm:px-2 sm:py-1.5 ${
           isLastDiscarder
             ? 'border-amber-400/60 bg-emerald-950/75 shadow-inner shadow-amber-500/10'
             : 'border-emerald-200/15 bg-stone-950/35'
         }`}
       >
         {discards.length === 0 ? (
-          <div className="py-1 text-center text-[10px] text-emerald-100/35">尚未出牌</div>
+          <div className="py-0.5 text-center text-[9px] text-emerald-100/35 sm:py-1 sm:text-[10px]">尚未出牌</div>
         ) : (
           <div
-            className={`flex flex-wrap gap-0.5 sm:gap-1 ${
+            className={`flex flex-wrap gap-[2px] sm:gap-1 ${
               align === 'center' ? 'justify-center' : align === 'right' ? 'justify-end' : 'justify-start'
             }`}
           >
@@ -371,38 +439,40 @@ export function MahjongGameBoard({
 
     return (
       <div
-        className={`relative flex flex-col gap-1 rounded-xl border px-2 py-1.5 backdrop-blur-sm transition sm:rounded-2xl sm:px-2.5 sm:py-1.5 ${
+        className={`relative flex flex-col gap-0.5 rounded-xl border px-1.5 py-1 backdrop-blur-sm transition sm:gap-1 sm:rounded-2xl sm:px-2.5 sm:py-1.5 ${
           isTurn
             ? 'border-amber-400/85 bg-emerald-950/90 shadow-md shadow-amber-500/20'
             : 'border-emerald-300/20 bg-stone-950/65'
         }`}
       >
-        {/* 牌桌短暫聊天／垃圾話氣泡 */}
+        {/* 牌桌短暫聊天／電腦垃圾話氣泡（顯示約 4 秒後自動消失） */}
         {bubble && (
-          <div className="pointer-events-none flex items-start gap-1 rounded-lg border border-amber-300/50 bg-stone-900/95 px-2 py-1 text-[10px] font-medium leading-snug text-amber-100 shadow-lg sm:text-[11px]">
-            <MessageCircle className="mt-0.5 h-3 w-3 shrink-0 text-amber-300" />
+          <div className="pointer-events-none flex items-start gap-1 rounded-xl border border-amber-300/75 bg-stone-900/95 px-2 py-1 text-[11px] font-bold leading-snug text-amber-100 shadow-lg shadow-amber-950/50 sm:px-2.5 sm:py-1 sm:text-xs">
+            <MessageCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-300" />
             <span>{bubble.text}</span>
           </div>
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-1.5">
-          <div className="flex min-w-0 items-center gap-2">
-            {/* 醒目大方塊方位印章（東／南／西／北） */}
+        <div className="flex flex-wrap items-center justify-between gap-1 sm:gap-1.5">
+          <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
+            {/* 醒目方位印章（手機版精簡高省空間，講話時發亮綠框） */}
             <div
-              className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border-2 text-base font-black shadow-md sm:h-9 sm:w-9 sm:text-lg ${
-                isTurn
-                  ? 'border-amber-200 bg-gradient-to-br from-amber-400 to-amber-500 text-stone-950 shadow-amber-400/40'
-                  : 'border-amber-400/75 bg-gradient-to-br from-emerald-900 to-stone-950 text-amber-300'
+              className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border-2 text-xs font-black shadow-md sm:h-9 sm:w-9 sm:rounded-xl sm:text-lg ${
+                isSpeaking
+                  ? 'speaking-glow border-emerald-400 bg-emerald-900 text-emerald-200 ring-2 ring-emerald-400 sm:ring-0'
+                  : isTurn
+                    ? 'border-amber-200 bg-gradient-to-br from-amber-400 to-amber-500 text-stone-950 shadow-amber-400/40'
+                    : 'border-amber-400/75 bg-gradient-to-br from-emerald-900 to-stone-950 text-amber-300'
               }`}
               title={SEAT_LABELS[seatKey]}
             >
               {SEAT_SHORT_LABELS[seatKey]}
             </div>
 
-            <div className="relative shrink-0">
+            <div className="relative hidden shrink-0 sm:block">
               <div
                 style={{ backgroundColor: player?.avatarColor ?? '#059669' }}
-                className={`flex h-7 w-7 items-center justify-center rounded-full text-[11px] font-black text-white sm:h-8 sm:w-8 sm:text-xs ${
+                className={`flex h-8 w-8 items-center justify-center rounded-full text-xs font-black text-white ${
                   isSpeaking ? 'speaking-glow ring-2 ring-emerald-400' : 'ring-1 ring-white/25'
                 }`}
               >
@@ -416,32 +486,32 @@ export function MahjongGameBoard({
             </div>
 
             <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="truncate text-xs font-bold text-stone-100 sm:text-sm">
+              <div className="flex flex-wrap items-center gap-1 sm:gap-1.5">
+                <span className="truncate text-[11px] font-bold text-stone-100 sm:text-sm">
                   {player?.nickname ?? SEAT_LABELS[seatKey]}
                 </span>
                 {player?.isBot && player.botDifficulty && (
-                  <span className="inline-flex items-center gap-0.5 rounded bg-sky-500/20 px-1 py-0.5 text-[10px] font-bold text-sky-200">
+                  <span className="inline-flex items-center gap-0.5 rounded bg-sky-500/20 px-1 py-0.5 text-[9px] font-bold text-sky-200 sm:text-[10px]">
                     <Bot className="h-2.5 w-2.5" />
                     {BOT_DIFFICULTY_LABELS[player.botDifficulty]}
                   </span>
                 )}
                 {isDealer && (
-                  <span className="inline-flex items-center gap-0.5 rounded-lg border-2 border-amber-300 bg-gradient-to-br from-rose-600 to-red-700 px-2 py-0.5 text-xs font-black leading-none text-amber-100 shadow-md shadow-rose-950/70 sm:text-sm">
+                  <span className="inline-flex items-center gap-0.5 rounded-md border border-amber-300 bg-gradient-to-br from-rose-600 to-red-700 px-1.5 py-0.5 text-[10px] font-black leading-none text-amber-100 shadow-md shadow-rose-950/70 sm:rounded-lg sm:border-2 sm:px-2 sm:text-sm">
                     莊{gameState.streak > 0 ? ` 連${gameState.streak}` : ''}
                   </span>
                 )}
                 {data.isTing && (
-                  <span className="inline-flex items-center gap-0.5 rounded-lg border border-violet-300 bg-gradient-to-r from-violet-600 to-fuchsia-600 px-1.5 py-0.5 text-[11px] font-black leading-none text-white shadow">
-                    <Flame className="h-3 w-3 text-amber-300" />
-                    聽牌中
+                  <span className="inline-flex items-center gap-0.5 rounded-md border border-violet-300 bg-gradient-to-r from-violet-600 to-fuchsia-600 px-1 py-0.5 text-[10px] font-black leading-none text-white shadow sm:rounded-lg sm:px-1.5 sm:text-[11px]">
+                    <Flame className="h-2.5 w-2.5 text-amber-300 sm:h-3 sm:w-3" />
+                    聽
                   </span>
                 )}
               </div>
-              <div className="flex flex-wrap items-center gap-1 text-[10px] text-emerald-200/75">
+              <div className="flex flex-wrap items-center gap-1 text-[9px] text-emerald-200/75 sm:text-[10px]">
                 <span>{positionLabel}</span>
                 <span>•</span>
-                <span>{data.handCount} 張</span>
+                <span>{data.handCount}張</span>
                 <span>•</span>
                 <span className="font-bold text-amber-300">
                   ${(gameState.chips[seatKey] ?? 5000).toLocaleString()}
@@ -466,15 +536,24 @@ export function MahjongGameBoard({
           )}
 
           {data.flowers.length > 0 && (
-            <div className="flex shrink-0 flex-wrap items-center justify-end gap-0.5">
-              {data.flowers.map((f) => (
-                <span
-                  key={f.uid}
-                  className="rounded border border-purple-400/40 bg-purple-950/70 px-1 py-0.5 text-[9px] font-bold text-purple-200"
-                >
-                  {f.label}
-                </span>
-              ))}
+            <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
+              {data.flowers.map((f) => {
+                const hasTai = isScoringFlower(f, seatKey, data.flowers);
+                return (
+                  <span
+                    key={f.uid}
+                    title={hasTai ? `${f.label}（正花／花槓有台！）` : `${f.label}（無台花牌）`}
+                    className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-black transition ${
+                      hasTai
+                        ? 'border border-amber-200 bg-gradient-to-br from-amber-400 via-yellow-300 to-amber-500 text-stone-950 shadow-[0_0_10px_rgba(251,191,36,0.85)]'
+                        : 'border border-purple-400/35 bg-purple-950/65 text-purple-200/80'
+                    }`}
+                  >
+                    <span>{f.label}</span>
+                    {hasTai && <span className="text-[8px] font-black text-rose-700">台</span>}
+                  </span>
+                );
+              })}
             </div>
           )}
         </div>
@@ -510,9 +589,17 @@ export function MahjongGameBoard({
     .map((s) => seatPlayers[s]?.nickname ?? SEAT_LABELS[s])
     .join('、');
 
-  const hasPromptActive = Boolean(gameState.claimPrompt || gameState.selfActions);
+  const hasCenterSelfPrompt = Boolean(
+    gameState.selfActions &&
+      (gameState.selfActions.pendingFlowers.length > 0 ||
+        gameState.selfActions.canZimo ||
+        gameState.selfActions.tingOptions.length > 0 ||
+        promptAngangCodes.length > 0 ||
+        promptJiagangCodes.length > 0),
+  );
+  const hasPromptActive = Boolean(gameState.claimPrompt || hasCenterSelfPrompt);
 
-  /** 中央輪次與視覺化牌山剩餘張數指示盤 */
+  /** 中央輪次、特大號倒數秒數與視覺化牌山剩餘張數指示盤 */
   const renderCenterCompass = (compact = false) => (
     <div className="flex flex-col items-center justify-center gap-1.5 rounded-2xl border border-amber-400/35 bg-stone-950/75 px-2.5 py-2 text-center shadow-inner">
       <div className="flex flex-wrap items-center justify-center gap-1.5 text-xs font-black text-amber-300">
@@ -525,15 +612,7 @@ export function MahjongGameBoard({
             補花中：{openingFlowerNames}
           </span>
         ) : gameState.phase === 'claiming' ? (
-          <span className="inline-flex items-center gap-1">
-            <span>等待吃碰槓胡</span>
-            {claimSecLeft !== null && (
-              <span className="inline-flex items-center gap-0.5 rounded bg-amber-400/20 px-1.5 py-0.5 text-amber-200">
-                <Clock className="h-3 w-3" />
-                {claimSecLeft}s
-              </span>
-            )}
-          </span>
+          <span className="inline-flex items-center gap-1 text-amber-200">等待吃碰槓胡</span>
         ) : gameState.phase === 'finished' ? (
           <span>本局結束</span>
         ) : (
@@ -543,6 +622,21 @@ export function MahjongGameBoard({
           </span>
         )}
       </div>
+
+      {/* 吃碰槓胡倒數時：在牌桌正中央顯示超大號倒數秒數！ */}
+      {gameState.phase === 'claiming' && claimSecLeft !== null && (
+        <div
+          className={`flex items-center justify-center gap-2 rounded-xl border-2 px-4 py-1 shadow-lg ${
+            claimSecLeft <= 3
+              ? 'animate-pulse border-rose-400 bg-rose-950/90 text-rose-200 shadow-rose-500/40'
+              : 'border-amber-400 bg-amber-950/80 text-amber-200 shadow-amber-500/30'
+          }`}
+        >
+          <Clock className={`h-5 w-5 ${claimSecLeft <= 3 ? 'text-rose-400' : 'text-amber-300'}`} />
+          <span className="text-3xl font-black leading-none tabular-nums sm:text-4xl">{claimSecLeft}</span>
+          <span className="text-xs font-bold opacity-85">秒</span>
+        </div>
+      )}
 
       {/* 1:1 逐張減少的麻將牌山與最後 16 張紅金流局牆 */}
       <TileWallCounter
@@ -585,9 +679,9 @@ export function MahjongGameBoard({
         />
       )}
 
-      {/* 經典絨布牌桌外框（在手機上填滿上方空間可捲動，下方自己手牌與吃碰固定不跑掉） */}
-      <div className="mahjong-wood-frame flex min-h-0 flex-1 flex-col rounded-2xl p-1 sm:rounded-[2.25rem] sm:p-3">
-        <div className="mahjong-felt flex min-h-0 flex-1 flex-col justify-between gap-1.5 rounded-xl border-2 border-amber-400/30 p-1.5 sm:gap-3 sm:rounded-[1.75rem] sm:p-3.5">
+      {/* 經典絨布牌桌外框（手機版收緊外框內距，將最大寬度與高度留給自己的手牌） */}
+      <div className="mahjong-wood-frame flex min-h-0 flex-1 flex-col rounded-2xl p-0.5 sm:rounded-[2.25rem] sm:p-3">
+        <div className="mahjong-felt flex min-h-0 flex-1 flex-col justify-between gap-1 rounded-xl border-2 border-amber-400/30 p-1 sm:gap-3 sm:rounded-[1.75rem] sm:p-3.5">
           {/* 頂部對局資訊條 */}
           <div className="flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-b border-emerald-200/15 pb-1.5 sm:pb-2">
             <div className="flex flex-wrap items-center gap-1.5 text-[11px] sm:text-xs">
@@ -679,6 +773,8 @@ export function MahjongGameBoard({
                 <ActionPromptBar
                   claimPrompt={gameState.claimPrompt}
                   selfActions={gameState.selfActions}
+                  promptAngangCodes={promptAngangCodes}
+                  promptJiagangCodes={promptJiagangCodes}
                   tingMode={tingMode}
                   onToggleTingMode={() => {
                     setTingMode((prev) => {
@@ -687,6 +783,7 @@ export function MahjongGameBoard({
                       return next;
                     });
                   }}
+                  onDeferKongs={deferCurrentPromptKongs}
                   onClaim={onClaim}
                   onReplaceFlower={onReplaceFlower}
                   onZimo={onZimo}
@@ -695,24 +792,44 @@ export function MahjongGameBoard({
               </div>
             )}
 
+            {/* 輪到自己出牌時的超醒目發光提示橫條 */}
+            {isMyTurnToDiscard && !tingMode && (
+              <div className="mb-1.5 flex items-center justify-center gap-2 rounded-xl border border-amber-300 bg-gradient-to-r from-amber-500/25 via-yellow-400/35 to-amber-500/25 px-3 py-1 text-xs font-black text-amber-200 shadow sm:text-sm">
+                <Sparkles className="h-4 w-4 animate-pulse text-yellow-300" />
+                <span>
+                  {selectedTile
+                    ? `換你出牌！已選取「${selectedTile.label}」，再點一次確認打出`
+                    : '換你出牌！請點選一張手牌浮起，再點一次打出'}
+                </span>
+              </div>
+            )}
+
             {/* 自己的手牌與副露區 */}
             <div
-              className={`rounded-xl border p-1.5 transition sm:rounded-2xl sm:p-2.5 ${
+              className={`rounded-xl border px-1 py-1.5 transition sm:rounded-2xl sm:p-2.5 ${
                 hasPendingFlowers
                   ? 'border-pink-400 bg-stone-950/90 shadow-lg shadow-pink-500/20'
                   : isMyTurnToDiscard
-                    ? 'border-amber-400 bg-stone-950/85 shadow-lg shadow-amber-500/20'
+                    ? 'my-turn-glow border-amber-300 bg-stone-950/90'
                     : 'border-emerald-300/25 bg-stone-950/70'
               }`}
             >
-              <div className="mb-1 flex flex-wrap items-center justify-between gap-1.5">
-                <div className="flex min-w-0 items-center gap-2">
+              {bottomPlayer && seatBubbles[bottomPlayer.id] && (
+                <div className="pointer-events-none mb-1 flex items-center gap-1.5 rounded-xl border border-amber-300/75 bg-stone-900/95 px-2.5 py-1 text-[11px] font-bold text-amber-100 shadow sm:text-xs">
+                  <MessageCircle className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+                  <span>{seatBubbles[bottomPlayer.id].text}</span>
+                </div>
+              )}
+              <div className="mb-1 flex flex-wrap items-center justify-between gap-1 px-0.5 sm:gap-1.5 sm:px-0">
+                <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
                   {/* 自己座位的醒目大方位印章 */}
                   <div
-                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border-2 text-lg font-black shadow-md sm:h-10 sm:w-10 sm:text-xl ${
-                      isMyTurnToDiscard
-                        ? 'border-amber-200 bg-gradient-to-br from-amber-400 to-amber-500 text-stone-950 shadow-amber-400/40'
-                        : 'border-amber-400/80 bg-gradient-to-br from-emerald-900 to-stone-950 text-amber-300'
+                    className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border-2 text-sm font-black shadow-md sm:h-10 sm:w-10 sm:rounded-xl sm:text-xl ${
+                      bottomPlayer && speakingMap[bottomPlayer.id]
+                        ? 'speaking-glow border-emerald-400 bg-emerald-900 text-emerald-200 ring-2 ring-emerald-400 sm:ring-0'
+                        : isMyTurnToDiscard
+                          ? 'border-amber-200 bg-gradient-to-br from-amber-400 to-amber-500 text-stone-950 shadow-amber-400/40'
+                          : 'border-amber-400/80 bg-gradient-to-br from-emerald-900 to-stone-950 text-amber-300'
                     }`}
                     title={SEAT_LABELS[layout.bottom]}
                   >
@@ -721,7 +838,7 @@ export function MahjongGameBoard({
 
                   <div
                     style={{ backgroundColor: bottomPlayer?.avatarColor ?? '#059669' }}
-                    className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-black text-white sm:h-8 sm:w-8 ${
+                    className={`hidden h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-black text-white sm:flex ${
                       bottomPlayer && speakingMap[bottomPlayer.id]
                         ? 'speaking-glow ring-2 ring-emerald-400'
                         : 'ring-2 ring-amber-300/60'
@@ -787,6 +904,33 @@ export function MahjongGameBoard({
                 )}
 
                 <div className="flex flex-wrap items-center gap-1.5">
+                  {/* 已收在旁邊的暗槓／加槓選項：輪到自己時隨時可自己決定要不要槓！ */}
+                  {isMyTurnToDiscard && !tingMode && (sideAngangCodes.length > 0 || sideJiagangCodes.length > 0) && (
+                    <div className="flex flex-wrap items-center gap-1 rounded-lg border border-amber-400/40 bg-amber-950/45 px-1.5 py-0.5">
+                      <span className="text-[10px] font-bold text-amber-200">可補槓：</span>
+                      {sideAngangCodes.map((code) => (
+                        <button
+                          key={`side-an-${code}`}
+                          type="button"
+                          onClick={() => onSelfKong('angang', code)}
+                          className="rounded bg-amber-500 px-2 py-0.5 text-[11px] font-black text-stone-950 transition hover:bg-amber-400 active:scale-95"
+                        >
+                          暗槓 {getCodeLabel(code)}
+                        </button>
+                      ))}
+                      {sideJiagangCodes.map((code) => (
+                        <button
+                          key={`side-jia-${code}`}
+                          type="button"
+                          onClick={() => onSelfKong('jiagang', code)}
+                          className="rounded bg-emerald-500 px-2 py-0.5 text-[11px] font-black text-stone-950 transition hover:bg-emerald-400 active:scale-95"
+                        >
+                          加槓 {getCodeLabel(code)}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
                   {isMyTurnToDiscard && selectedTile && (
                     <button
                       type="button"
@@ -797,6 +941,7 @@ export function MahjongGameBoard({
                           setTingMode(false);
                           onDeclareTing(uid);
                         } else {
+                          deferCurrentPromptKongs();
                           onDiscard(uid);
                         }
                       }}
@@ -814,21 +959,26 @@ export function MahjongGameBoard({
                   {bottomSeatData.flowers.length > 0 && (
                     <div className="flex items-center gap-1">
                       {bottomSeatData.flowers.map((f) => (
-                        <MahjongTile key={f.uid} tile={f} size="xs" />
+                        <MahjongTile
+                          key={f.uid}
+                          tile={f}
+                          size="xs"
+                          scoringFlower={isScoringFlower(f, layout.bottom, bottomSeatData.flowers)}
+                        />
                       ))}
                     </div>
                   )}
                 </div>
               </div>
 
-              {/* 自己的手牌：手機版自動雙排完整顯示免滑動，桌機版單排呈現並以虛線隔開剛摸的牌 */}
+              {/* 自己的手牌：手機版大幅放大並雙排完整顯示免滑動，桌機版單排呈現並以虛線隔開剛摸的牌 */}
               <div
                 ref={handScrollRef}
                 className="custom-scrollbar flex items-end justify-center pb-0.5 pt-3.5 sm:overflow-x-auto sm:pb-0.5 sm:pt-4"
               >
                 {baseHandTiles ? (
                   <div
-                    className={`flex flex-wrap items-end justify-center gap-x-0.5 gap-y-2 sm:flex-nowrap sm:gap-1.5 ${
+                    className={`flex flex-wrap items-end justify-center gap-x-[2px] gap-y-2.5 sm:flex-nowrap sm:gap-1.5 ${
                       bottomSeatData.isTing ? 'opacity-80' : ''
                     }`}
                   >
@@ -856,7 +1006,7 @@ export function MahjongGameBoard({
 
                     {drawnTile && (
                       <div
-                        className={`ml-1.5 flex items-end border-l-2 border-dashed border-amber-400/55 pl-1.5 sm:ml-4 sm:pl-4 ${
+                        className={`ml-1 flex items-end border-l-2 border-dashed border-amber-400/70 pl-1 sm:ml-4 sm:pl-4 ${
                           tingMode && !tingDiscardMap.has(drawnTile.code) ? 'opacity-35 transition' : 'transition'
                         }`}
                       >

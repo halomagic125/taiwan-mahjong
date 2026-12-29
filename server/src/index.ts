@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { Server } from 'socket.io';
 import { RoomState } from './roomState.js';
 import { registerSocketHandlers } from './socketHandlers.js';
+import { ROOM_CONFIGS, type RoomId } from './types.js';
 
 const PORT = Number(process.env.PORT) || 3000;
 const app = express();
@@ -15,13 +16,23 @@ app.set('trust proxy', 1);
 app.use(cors({ origin: true, credentials: true }));
 app.use(express.json());
 
-const room = new RoomState();
+const rooms = new Map<RoomId, RoomState>(
+  ROOM_CONFIGS.map((meta) => [meta.id, new RoomState(meta)]),
+);
 
 app.get('/api/health', (_req, res) => {
+  const summaries = Array.from(rooms.values()).map((r) => r.getSummary());
+  const totalOnline = summaries.reduce((acc, r) => acc + r.onlineCount, 0);
   res.json({
     status: 'ok',
-    onlineCount: room.getOnlineCount(),
-    gameStatus: room.getGameStatus(),
+    onlineCount: totalOnline,
+    rooms: summaries.map((r) => ({
+      id: r.id,
+      name: r.name,
+      onlineCount: r.onlineCount,
+      seatedCount: r.seatedCount,
+      gameStatus: r.gameStatus,
+    })),
   });
 });
 
@@ -50,7 +61,7 @@ const io = new Server(httpServer, {
   },
 });
 
-registerSocketHandlers(io, room);
+registerSocketHandlers(io, rooms);
 
 httpServer.listen(PORT, '0.0.0.0', () => {
   console.log(`[台灣麻將伺服器] 已啟動：http://0.0.0.0:${PORT}（靜態前端：${fs.existsSync(clientDistDir) ? '已掛載 client/dist' : '開發模式未掛載'}）`);

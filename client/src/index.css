@@ -254,6 +254,24 @@
   animation: count-bump 0.34s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+/* 輪到自己出牌時的醒目金色呼吸外框 */
+@keyframes turn-glow {
+  0%, 100% {
+    box-shadow:
+      0 0 0 2px rgba(251, 191, 36, 0.85),
+      0 0 18px 2px rgba(251, 191, 36, 0.35);
+  }
+  50% {
+    box-shadow:
+      0 0 0 3px rgba(253, 224, 71, 1),
+      0 0 28px 6px rgba(251, 191, 36, 0.65);
+  }
+}
+
+.my-turn-glow {
+  animation: turn-glow 1.35s ease-in-out infinite;
+}
+
 /* 細緻捲軸 */
 .custom-scrollbar::-webkit-scrollbar {
   width: 6px;

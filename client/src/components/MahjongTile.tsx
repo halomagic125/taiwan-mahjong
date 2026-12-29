@@ -8,6 +8,8 @@ interface MahjongTileProps {
   selected?: boolean;
   highlighted?: boolean;
   flowerGlow?: boolean;
+  scoringFlower?: boolean;
+  chiEatenHighlight?: boolean;
   newlyDrawn?: boolean;
   interactive?: boolean;
   onClick?: () => void;
@@ -17,13 +19,14 @@ const CN_RANK = ['', '一', '二', '三', '四', '五', '六', '七', '八', '�
 
 function getSizeClasses(size: 'xs' | 'sm' | 'hand'): string {
   if (size === 'xs') {
-    return 'h-7 w-[22px] rounded text-[9px] border-b-2 sm:h-9 sm:w-6.5 sm:text-[10px]';
+    // 手機版縮小他家打出的牌河與副露（清楚辨識即可），把空間讓給自己手牌；桌機維持大尺寸
+    return 'h-[26px] w-[19px] rounded-[3px] text-[9px] border-b min-[390px]:h-[28px] min-[390px]:w-[20px] sm:h-10 sm:w-[30px] sm:rounded sm:text-xs sm:border-b-2 lg:h-11 lg:w-[33px]';
   }
   if (size === 'sm') {
-    return 'h-10 w-7 rounded-md text-xs border-b-[3px] sm:h-12 sm:w-8.5';
+    return 'h-11 w-8 rounded-md text-xs border-b-[3px] sm:h-14 sm:w-10 sm:text-sm';
   }
-  // 手機採適中拇指尺寸讓 9 張／排雙排完整顯示，桌機維持大牌面
-  return 'h-[48px] w-[34px] rounded-md text-xs border-b-[3px] min-[390px]:h-[52px] min-[390px]:w-[37px] sm:h-[70px] sm:w-12 sm:rounded-lg sm:text-base sm:border-b-4';
+  // 手機版大幅放大自己手牌（保證最多兩排完整呈現、加粗高對比更好看點），桌機維持大牌面
+  return 'h-[58px] w-[35px] rounded-md text-[15px] border-b-[4px] min-[375px]:h-[62px] min-[375px]:w-[37px] min-[375px]:text-[16px] min-[390px]:h-[66px] min-[390px]:w-[39px] min-[390px]:text-[17px] min-[412px]:h-[70px] min-[412px]:w-[41px] min-[412px]:text-[18px] min-[430px]:h-[72px] min-[430px]:w-[43px] min-[430px]:text-[19px] sm:h-[78px] sm:w-[54px] sm:rounded-lg sm:text-lg sm:border-b-4 lg:h-[84px] lg:w-[58px] lg:text-xl';
 }
 
 export function MahjongTile({
@@ -33,6 +36,8 @@ export function MahjongTile({
   selected = false,
   highlighted = false,
   flowerGlow = false,
+  scoringFlower = false,
+  chiEatenHighlight = false,
   newlyDrawn = false,
   interactive = false,
   onClick,
@@ -77,6 +82,8 @@ export function MahjongTile({
   const stateClasses = [
     selected ? '-translate-y-3 ring-2 ring-amber-400 shadow-lg shadow-amber-400/40 z-10' : '',
     flowerGlow ? 'flower-shimmer -translate-y-1.5 ring-2 ring-pink-400 shadow-lg shadow-pink-500/40' : '',
+    scoringFlower ? 'ring-2 ring-amber-300 shadow-[0_0_12px_rgba(251,191,36,0.9)]' : '',
+    chiEatenHighlight ? 'ring-2 ring-sky-400 shadow-[0_0_8px_rgba(56,189,248,0.65)]' : '',
     highlighted ? 'ring-2 ring-amber-400 shadow-md shadow-amber-400/50' : '',
     interactive && !selected ? 'hover:-translate-y-1.5 hover:border-amber-400 cursor-pointer' : '',
     interactive ? 'cursor-pointer active:scale-95' : '',
@@ -90,7 +97,7 @@ export function MahjongTile({
         type="button"
         onClick={onClick}
         title={selected ? `再點一次打出「${tile.label}」` : `選取「${tile.label}」`}
-        className={`${sizeCls} ${stateClasses} relative inline-flex shrink-0 select-none items-center justify-center border border-stone-300 border-b-emerald-800/80 bg-gradient-to-b from-amber-50 via-white to-stone-200 shadow transition-all duration-150`}
+        className={`${sizeCls} ${stateClasses} relative inline-flex shrink-0 select-none items-center justify-center border border-stone-300/95 border-b-emerald-800/90 bg-gradient-to-b from-white via-amber-50/70 to-stone-200/95 shadow-md transition-all duration-150`}
       >
         {selected && (
           <span className="pointer-events-none absolute -top-4 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-amber-400 px-1 py-0.5 text-[9px] font-black leading-none text-stone-950 shadow sm:-top-5 sm:px-1.5 sm:text-[10px]">
@@ -133,14 +140,25 @@ export function MahjongTile({
 
   return (
     <div
-      title={claimBadge ? `${tile.label}（已被${claimBadge.text}）` : tile.label}
+      title={
+        scoringFlower
+          ? `${tile.label}（正花／花槓有台！）`
+          : claimBadge
+            ? `${tile.label}（已被${claimBadge.text}）`
+            : tile.label
+      }
       className={`${sizeCls} ${stateClasses} ${claimSurface} relative inline-flex shrink-0 select-none items-center justify-center border shadow-sm`}
     >
       {claimBadge && (
         <span
-          className={`pointer-events-none absolute -right-1 -top-1 z-10 flex h-3.5 w-3.5 items-center justify-center rounded-full text-[8px] font-black shadow ${claimBadge.cls}`}
+          className={`pointer-events-none absolute -right-0.5 -top-0.5 z-10 flex h-3 w-3 items-center justify-center rounded-full text-[7px] font-black shadow sm:-right-1 sm:-top-1 sm:h-3.5 sm:w-3.5 sm:text-[8px] ${claimBadge.cls}`}
         >
           {claimBadge.text}
+        </span>
+      )}
+      {scoringFlower && !claimBadge && (
+        <span className="pointer-events-none absolute -right-1.5 -top-1.5 z-10 rounded-full border border-amber-200 bg-gradient-to-br from-amber-400 to-rose-500 px-1 py-0.5 text-[8px] font-black leading-none text-white shadow">
+          台
         </span>
       )}
       {newlyDrawn && (

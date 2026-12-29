@@ -27,6 +27,7 @@ export interface Meld {
   type: MeldType;
   tiles: Tile[];
   fromSeat?: SeatKey;
+  claimedTileUid?: string;
 }
 
 export interface ChiOption {

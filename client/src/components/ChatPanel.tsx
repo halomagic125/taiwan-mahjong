@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronUp, MessageSquare, Send } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, MessageSquare, Send } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { ChatMessage } from '../types/lobby';
 
@@ -19,24 +19,39 @@ export function ChatPanel({ messages, myPlayerId, onSend }: ChatPanelProps) {
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [desktopCollapsed, setDesktopCollapsed] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [desktopUnreadCount, setDesktopUnreadCount] = useState(0);
 
   const desktopEndRef = useRef<HTMLDivElement | null>(null);
   const mobileEndRef = useRef<HTMLDivElement | null>(null);
   const prevLenRef = useRef(messages.length);
 
-  // 新訊息到達時自動捲動，並在手機收合時累計未讀
+  // 新訊息到達時自動捲動，並在手機／桌機收合時累計未讀
   useEffect(() => {
     const added = messages.length - prevLenRef.current;
     prevLenRef.current = messages.length;
 
-    desktopEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    if (!desktopCollapsed) {
+      desktopEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    } else if (added > 0) {
+      setDesktopUnreadCount((c) => c + added);
+    }
+
     if (mobileOpen) {
       mobileEndRef.current?.scrollIntoView({ behavior: 'smooth' });
     } else if (added > 0) {
       setUnreadCount((c) => c + added);
     }
-  }, [messages, mobileOpen]);
+  }, [messages, mobileOpen, desktopCollapsed]);
+
+  const handleToggleDesktop = () => {
+    setDesktopCollapsed((prev) => {
+      const next = !prev;
+      if (!next) setDesktopUnreadCount(0);
+      return next;
+    });
+  };
 
   const handleToggleMobile = () => {
     setMobileOpen((prev) => {
@@ -138,20 +153,57 @@ export function ChatPanel({ messages, myPlayerId, onSend }: ChatPanelProps) {
 
   return (
     <>
-      {/* 桌面版：固定右側聊天室 */}
-      <aside className="hidden h-full w-80 shrink-0 flex-col border-l border-stone-800 bg-stone-900/90 lg:flex xl:w-96">
-        <div className="flex items-center justify-between border-b border-stone-800 px-4 py-3">
-          <div className="flex items-center gap-2">
-            <MessageSquare className="h-4 w-4 text-emerald-400" />
-            <h2 className="text-sm font-bold text-stone-100">即時牌桌聊天室</h2>
+      {/* 桌面版：右側聊天室（可一鍵縮小成細條，把寬度讓給麻將桌） */}
+      {desktopCollapsed ? (
+        <aside className="hidden h-full w-12 shrink-0 flex-col items-center justify-between border-l border-stone-800 bg-stone-900/95 py-3 lg:flex">
+          <button
+            type="button"
+            onClick={handleToggleDesktop}
+            title="展開即時聊天室"
+            className="flex flex-col items-center gap-2 rounded-xl border border-stone-700/80 bg-stone-800/80 px-1.5 py-2.5 text-stone-200 transition hover:border-emerald-400/60 hover:bg-emerald-950/60 hover:text-emerald-200"
+          >
+            <ChevronLeft className="h-4 w-4 text-emerald-400" />
+            <div className="relative">
+              <MessageSquare className="h-4 w-4 text-emerald-400" />
+              {desktopUnreadCount > 0 && (
+                <span className="absolute -right-2 -top-2 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-black text-white">
+                  {desktopUnreadCount > 99 ? '99+' : desktopUnreadCount}
+                </span>
+              )}
+            </div>
+            <span className="text-[11px] font-bold tracking-widest text-stone-300 [writing-mode:vertical-rl]">
+              聊天室
+            </span>
+          </button>
+
+          <span className="text-[10px] font-bold text-stone-500">{messages.length}</span>
+        </aside>
+      ) : (
+        <aside className="hidden h-full w-80 shrink-0 flex-col border-l border-stone-800 bg-stone-900/90 lg:flex xl:w-96">
+          <div className="flex items-center justify-between border-b border-stone-800 px-3.5 py-2.5">
+            <div className="flex items-center gap-2">
+              <MessageSquare className="h-4 w-4 text-emerald-400" />
+              <h2 className="text-sm font-bold text-stone-100">即時牌桌聊天室</h2>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="rounded-full bg-stone-800 px-2 py-0.5 text-[11px] text-stone-400">
+                {messages.length} 則
+              </span>
+              <button
+                type="button"
+                onClick={handleToggleDesktop}
+                title="縮小聊天室"
+                className="flex items-center gap-0.5 rounded-lg border border-stone-700 bg-stone-800 px-2 py-1 text-[11px] font-semibold text-stone-300 transition hover:border-amber-400/50 hover:text-amber-200 active:scale-95"
+              >
+                <span>縮小</span>
+                <ChevronRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
           </div>
-          <span className="rounded-full bg-stone-800 px-2 py-0.5 text-[11px] text-stone-400">
-            {messages.length} 則訊息
-          </span>
-        </div>
-        {renderMessageList(desktopEndRef)}
-        {renderInputForm()}
-      </aside>
+          {renderMessageList(desktopEndRef)}
+          {renderInputForm()}
+        </aside>
+      )}
 
       {/* 手機版：底部精簡可收合聊天抽屜 */}
       <div className="fixed inset-x-0 bottom-0 z-30 border-t border-stone-700/90 bg-stone-900/98 shadow-2xl backdrop-blur-md lg:hidden">

@@ -1,3 +1,18 @@
+export type RoomId = 'room-1' | 'room-2';
+
+export interface RoomMeta {
+  id: RoomId;
+  name: string;
+  subtitle: string;
+}
+
+export const ROOM_CONFIGS: RoomMeta[] = [
+  { id: 'room-1', name: '竹林一號房', subtitle: '經典牌桌 #1・可入座打牌或旁觀聊天' },
+  { id: 'room-2', name: '金龍二號房', subtitle: '經典牌桌 #2・可入座打牌或旁觀聊天' },
+];
+
+export const ROOM_IDS: RoomId[] = ROOM_CONFIGS.map((r) => r.id);
+
 export type SeatKey = 'east' | 'south' | 'west' | 'north';
 
 export const SEAT_ORDER: SeatKey[] = ['east', 'south', 'west', 'north'];
@@ -56,6 +71,8 @@ export interface PlayerInfo {
   botDifficulty?: BotDifficulty;
   inVoice: boolean;
   isMuted: boolean;
+  /** 房長強制將非牌桌上（旁觀者）的麥克風靜音 */
+  isHostMuted: boolean;
   isSpeaking: boolean;
   hasMic: boolean;
   joinedAt: number;
@@ -71,7 +88,30 @@ export interface ChatMessage {
   timestamp: number;
 }
 
+export interface RoomSummary {
+  id: RoomId;
+  name: string;
+  subtitle: string;
+  gameStatus: GameStatus;
+  stakes: StakesConfig;
+  hostName: string | null;
+  seatedCount: number;
+  humanSeatedCount: number;
+  botCount: number;
+  spectatorCount: number;
+  onlineCount: number;
+  voiceCount: number;
+  seatedPlayers: Array<{
+    seat: SeatKey;
+    nickname: string;
+    avatarColor: string;
+    isBot?: boolean;
+  }>;
+}
+
 export interface RoomSnapshot {
+  roomId: RoomId;
+  roomName: string;
   hostId: string | null;
   seats: Record<SeatKey, PlayerInfo | null>;
   players: PlayerInfo[];

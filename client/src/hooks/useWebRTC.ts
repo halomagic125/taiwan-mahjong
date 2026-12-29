@@ -26,7 +26,12 @@ export interface UseWebRTCReturn {
   unlockAudio: () => void;
 }
 
-export function useWebRTC(socket: Socket | null, joined: boolean): UseWebRTCReturn {
+export function useWebRTC(
+  socket: Socket | null,
+  inRoom: boolean,
+  isHostMuted = false,
+  hostMutedSocketIds: string[] = [],
+): UseWebRTCReturn {
   const [voiceState, setVoiceState] = useState<VoiceConnectionState>('disconnected');
   const [isMuted, setIsMuted] = useState(true);
   const [hasMic, setHasMic] = useState(false);
@@ -37,6 +42,8 @@ export function useWebRTC(socket: Socket | null, joined: boolean): UseWebRTCRetu
 
   const inVoiceRef = useRef(false);
   const isMutedRef = useRef(true);
+  const isHostMutedRef = useRef(isHostMuted);
+  const hostMutedSocketsRef = useRef<Set<string>>(new Set(hostMutedSocketIds));
   const localStreamRef = useRef<MediaStream | null>(null);
   const peersRef = useRef<Map<string, RTCPeerConnection>>(new Map());
   const pendingIceRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
@@ -208,6 +215,7 @@ export function useWebRTC(socket: Socket | null, joined: boolean): UseWebRTCRetu
           remoteAudiosRef.current.set(peerId, audio);
         }
         audio.srcObject = remoteStream;
+        audio.muted = hostMutedSocketsRef.current.has(peerId);
         audio
           .play()
           .then(() => {
@@ -265,8 +273,8 @@ export function useWebRTC(socket: Socket | null, joined: boolean): UseWebRTCRetu
 
   const joinVoice = useCallback(
     async (startMuted = false) => {
-      if (!socket || !socket.connected || !joined) {
-        setVoiceError('請先進入大廳後再開啟語音');
+      if (!socket || !socket.connected || !inRoom) {
+        setVoiceError('請先進入房間後再開啟語音');
         return;
       }
       if (inVoiceRef.current) return;
@@ -319,7 +327,7 @@ export function useWebRTC(socket: Socket | null, joined: boolean): UseWebRTCRetu
         fallbackNotice = '此瀏覽器環境不支援麥克風存取，已切換為「僅收聽模式」';
       }
 
-      const initialMuted = micAvailable ? startMuted : true;
+      const initialMuted = isHostMutedRef.current ? true : micAvailable ? startMuted : true;
 
       if (stream) {
         stream.getAudioTracks().forEach((track) => {
@@ -335,17 +343,29 @@ export function useWebRTC(socket: Socket | null, joined: boolean): UseWebRTCRetu
       isMutedRef.current = initialMuted;
       setHasMic(micAvailable);
       setIsMuted(initialMuted);
-      setVoiceError(fallbackNotice);
+      setVoiceError(
+        isHostMutedRef.current
+          ? '房長已將您的麥克風靜音，已以僅收聽模式加入語音'
+          : fallbackNotice,
+      );
 
       socket.emit(
         'voice:join',
         { isMuted: initialMuted, hasMic: micAvailable },
-        async (res: ActionResult<{ peers: string[] }>) => {
+        async (res: ActionResult<{ peers: string[]; forcedMuted?: boolean }>) => {
           if (!res?.ok || !res.data) {
             leaveVoice();
             setVoiceState('error');
             setVoiceError(res?.error || '加入語音失敗');
             return;
+          }
+
+          if (res.data.forcedMuted) {
+            isMutedRef.current = true;
+            setIsMuted(true);
+            localStreamRef.current?.getAudioTracks().forEach((track) => {
+              track.enabled = false;
+            });
           }
 
           setVoiceState('connected');
@@ -364,10 +384,14 @@ export function useWebRTC(socket: Socket | null, joined: boolean): UseWebRTCRetu
         },
       );
     },
-    [cleanupPeer, createPeerConnection, joined, leaveVoice, socket, startAudioMonitor],
+    [cleanupPeer, createPeerConnection, inRoom, leaveVoice, socket, startAudioMonitor],
   );
 
   const toggleMute = useCallback(async () => {
+    if (isHostMutedRef.current) {
+      setVoiceError('房長已將您的麥克風靜音（不在牌桌上僅能收聽）');
+      return;
+    }
     if (!inVoiceRef.current) {
       await joinVoice(false);
       return;
@@ -478,6 +502,39 @@ export function useWebRTC(socket: Socket | null, joined: boolean): UseWebRTCRetu
       socket.off('disconnect', handleSocketDisconnect);
     };
   }, [cleanupPeer, createPeerConnection, flushPendingIce, leaveVoice, socket]);
+
+  // 同步房長強制靜音狀態：一旦被房長靜音，立即關閉本地麥克風並停止講話狀態
+  useEffect(() => {
+    isHostMutedRef.current = isHostMuted;
+    if (isHostMuted && inVoiceRef.current) {
+      isMutedRef.current = true;
+      setIsMuted(true);
+      localStreamRef.current?.getAudioTracks().forEach((track) => {
+        track.enabled = false;
+      });
+      if (localSpeakingRef.current) {
+        localSpeakingRef.current = false;
+        setIsLocalSpeaking(false);
+        socket?.emit('voice:speaking', { isSpeaking: false });
+      }
+    }
+  }, [isHostMuted, socket]);
+
+  // 雙重保險：房內成員直接將被房長靜音者的遠端音軌靜音，解除後立即恢復
+  useEffect(() => {
+    const nextSet = new Set(hostMutedSocketIds);
+    hostMutedSocketsRef.current = nextSet;
+    remoteAudiosRef.current.forEach((audio, peerId) => {
+      audio.muted = nextSet.has(peerId);
+    });
+  }, [hostMutedSocketIds]);
+
+  // 離開房間時自動掛斷語音
+  useEffect(() => {
+    if (!inRoom && inVoiceRef.current) {
+      leaveVoice();
+    }
+  }, [inRoom, leaveVoice]);
 
   // 離開頁面時自動釋放資源
   useEffect(() => {

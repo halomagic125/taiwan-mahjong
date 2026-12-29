@@ -4,6 +4,7 @@ import type { VoiceConnectionState } from '../types/lobby';
 interface VoiceControlsProps {
   voiceState: VoiceConnectionState;
   isMuted: boolean;
+  isHostMuted?: boolean;
   hasMic: boolean;
   isLocalSpeaking: boolean;
   connectedPeerCount: number;
@@ -20,6 +21,7 @@ interface VoiceControlsProps {
 export function VoiceControls({
   voiceState,
   isMuted,
+  isHostMuted = false,
   hasMic,
   isLocalSpeaking,
   connectedPeerCount,
@@ -77,14 +79,27 @@ export function VoiceControls({
             <>
               <button
                 type="button"
-                disabled={isConnecting}
+                disabled={isConnecting || isHostMuted}
                 onClick={() => onJoinVoice(false)}
-                className={`flex items-center gap-1 rounded-xl bg-emerald-600 font-bold text-white shadow transition hover:bg-emerald-500 disabled:opacity-50 active:scale-95 ${
+                title={isHostMuted ? '房長已將您的麥克風靜音，僅可使用靜音收聽' : '開啟麥克風通話'}
+                className={`flex items-center gap-1 rounded-xl bg-emerald-600 font-bold text-white shadow transition hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-45 active:scale-95 ${
                   compact ? 'px-2.5 py-1 text-[11px] sm:px-3 sm:py-1.5 sm:text-xs' : 'px-3.5 py-2 text-xs sm:text-sm'
                 }`}
               >
-                <PhoneCall className={compact ? 'h-3.5 w-3.5' : 'h-4 w-4'} />
-                <span>{isConnecting ? '連線中...' : compact ? '開語音' : '開啟麥克風通話'}</span>
+                {isHostMuted ? (
+                  <MicOff className={compact ? 'h-3.5 w-3.5' : 'h-4 w-4'} />
+                ) : (
+                  <PhoneCall className={compact ? 'h-3.5 w-3.5' : 'h-4 w-4'} />
+                )}
+                <span>
+                  {isHostMuted
+                    ? '房長禁麥'
+                    : isConnecting
+                      ? '連線中...'
+                      : compact
+                        ? '開語音'
+                        : '開啟麥克風通話'}
+                </span>
               </button>
               <button
                 type="button"
@@ -104,24 +119,36 @@ export function VoiceControls({
               <button
                 type="button"
                 onClick={onToggleMute}
-                disabled={!hasMic}
-                title={!hasMic ? '目前為僅收聽模式（無可用麥克風）' : isMuted ? '點擊開啟麥克風' : '點擊靜音麥克風'}
-                className={`flex items-center gap-1 rounded-xl font-bold transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 ${
+                disabled={!hasMic || isHostMuted}
+                title={
+                  isHostMuted
+                    ? '房長已將您的麥克風靜音（非牌桌成員僅能收聽）'
+                    : !hasMic
+                      ? '目前為僅收聽模式（無可用麥克風）'
+                      : isMuted
+                        ? '點擊開啟麥克風'
+                        : '點擊靜音麥克風'
+                }
+                className={`flex items-center gap-1 rounded-xl font-bold transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-60 ${
                   compact ? 'px-2.5 py-1 text-[11px] sm:px-3 sm:py-1.5 sm:text-xs' : 'px-3.5 py-2 text-xs sm:text-sm'
                 } ${
-                  !hasMic || isMuted
-                    ? 'border border-rose-500/50 bg-rose-950/70 text-rose-200 hover:bg-rose-900/80'
-                    : isLocalSpeaking
-                      ? 'bg-emerald-500 text-stone-950 shadow-lg shadow-emerald-500/30'
-                      : 'bg-emerald-600 text-white hover:bg-emerald-500'
+                  isHostMuted
+                    ? 'border border-rose-500/70 bg-rose-950/90 text-rose-200'
+                    : !hasMic || isMuted
+                      ? 'border border-rose-500/50 bg-rose-950/70 text-rose-200 hover:bg-rose-900/80'
+                      : isLocalSpeaking
+                        ? 'bg-emerald-500 text-stone-950 shadow-lg shadow-emerald-500/30'
+                        : 'bg-emerald-600 text-white hover:bg-emerald-500'
                 }`}
               >
-                {!hasMic || isMuted ? (
+                {!hasMic || isMuted || isHostMuted ? (
                   <MicOff className={compact ? 'h-3.5 w-3.5' : 'h-4 w-4'} />
                 ) : (
                   <Mic className={compact ? 'h-3.5 w-3.5' : 'h-4 w-4'} />
                 )}
-                <span>{!hasMic ? '僅收聽' : isMuted ? '開麥克風' : '靜音'}</span>
+                <span>
+                  {isHostMuted ? '房長靜音中' : !hasMic ? '僅收聽' : isMuted ? '開麥克風' : '靜音'}
+                </span>
               </button>
 
               <button
@@ -150,6 +177,13 @@ export function VoiceControls({
             <Volume2 className="h-3.5 w-3.5" />
             <span>解鎖語音播放</span>
           </button>
+        </div>
+      )}
+
+      {isHostMuted && (
+        <div className="mt-1.5 flex items-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-950/50 px-2.5 py-1 text-[11px] font-medium text-rose-200">
+          <MicOff className="h-3.5 w-3.5 shrink-0 text-rose-400" />
+          <span>您目前不在牌桌上，房長已將您的麥克風靜音（仍可收聽語音與文字聊天）</span>
         </div>
       )}
 
