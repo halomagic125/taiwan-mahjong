@@ -1,10 +1,14 @@
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, MessageSquare, Send } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, MessageSquare, Send, X } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { ChatMessage } from '../types/lobby';
 
 interface ChatPanelProps {
   messages: ChatMessage[];
   myPlayerId: string | null;
+  phoneLandscape?: boolean;
+  externalOpen?: boolean;
+  onExternalClose?: () => void;
+  onUnreadChange?: (count: number) => void;
   onSend: (text: string) => Promise<void>;
 }
 
@@ -15,7 +19,15 @@ function formatTime(timestamp: number): string {
   return `${hh}:${mm}`;
 }
 
-export function ChatPanel({ messages, myPlayerId, onSend }: ChatPanelProps) {
+export function ChatPanel({
+  messages,
+  myPlayerId,
+  phoneLandscape = false,
+  externalOpen = false,
+  onExternalClose,
+  onUnreadChange,
+  onSend,
+}: ChatPanelProps) {
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -26,6 +38,9 @@ export function ChatPanel({ messages, myPlayerId, onSend }: ChatPanelProps) {
   const desktopEndRef = useRef<HTMLDivElement | null>(null);
   const mobileEndRef = useRef<HTMLDivElement | null>(null);
   const prevLenRef = useRef(messages.length);
+
+  const isLandscapeDrawerOpen = phoneLandscape && externalOpen;
+  const effectiveMobileOpen = phoneLandscape ? isLandscapeDrawerOpen : mobileOpen;
 
   // 新訊息到達時自動捲動，並在手機／桌機收合時累計未讀
   useEffect(() => {
@@ -38,12 +53,17 @@ export function ChatPanel({ messages, myPlayerId, onSend }: ChatPanelProps) {
       setDesktopUnreadCount((c) => c + added);
     }
 
-    if (mobileOpen) {
+    if (effectiveMobileOpen) {
       mobileEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+      setUnreadCount(0);
     } else if (added > 0) {
       setUnreadCount((c) => c + added);
     }
-  }, [messages, mobileOpen, desktopCollapsed]);
+  }, [messages, effectiveMobileOpen, desktopCollapsed]);
+
+  useEffect(() => {
+    onUnreadChange?.(unreadCount);
+  }, [unreadCount, onUnreadChange]);
 
   const handleToggleDesktop = () => {
     setDesktopCollapsed((prev) => {
@@ -205,42 +225,76 @@ export function ChatPanel({ messages, myPlayerId, onSend }: ChatPanelProps) {
         </aside>
       )}
 
-      {/* 手機版：底部精簡可收合聊天抽屜 */}
-      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-stone-700/90 bg-stone-900/98 shadow-2xl backdrop-blur-md lg:hidden">
-        <button
-          type="button"
-          onClick={handleToggleMobile}
-          className="flex w-full items-center justify-between px-3 py-2 text-left"
-        >
-          <div className="flex min-w-0 items-center gap-2">
-            <MessageSquare className="h-4 w-4 shrink-0 text-emerald-400" />
-            <span className="shrink-0 text-sm font-bold text-stone-100">聊天室</span>
-            {!mobileOpen && unreadCount > 0 && (
-              <span className="shrink-0 rounded-full bg-rose-500 px-1.5 py-0.5 text-[10px] font-bold text-white">
-                {unreadCount > 99 ? '99+' : unreadCount}
-              </span>
-            )}
-            {!mobileOpen && latestMsg && (
-              <span className="truncate text-xs text-stone-400">
-                {latestMsg.type === 'system'
-                  ? latestMsg.text
-                  : `${latestMsg.senderName}：${latestMsg.text}`}
-              </span>
-            )}
+      {/* 手機橫向模式：觸發鈕已整合至頂部精簡條（絕不遮擋牌桌），展開時由右側滑出 */}
+      {phoneLandscape ? (
+        isLandscapeDrawerOpen ? (
+          <div className="fixed inset-0 z-40 flex justify-end bg-stone-950/50 backdrop-blur-[1px] lg:hidden">
+            <button
+              type="button"
+              aria-label="關閉聊天室"
+              className="flex-1"
+              onClick={onExternalClose}
+            />
+            <div className="flex h-full w-72 max-w-[82vw] flex-col border-l border-stone-700 bg-stone-900/98 pr-[env(safe-area-inset-right)] shadow-2xl">
+              <div className="flex items-center justify-between border-b border-stone-800 px-3 py-2">
+                <div className="flex items-center gap-1.5">
+                  <MessageSquare className="h-4 w-4 text-emerald-400" />
+                  <span className="text-xs font-bold text-stone-100">即時聊天室</span>
+                  <span className="rounded-full bg-stone-800 px-1.5 py-0.5 text-[10px] text-stone-400">
+                    {messages.length}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={onExternalClose}
+                  className="rounded-lg border border-stone-700 bg-stone-800 p-1 text-stone-300 hover:text-white"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+              {renderMessageList(mobileEndRef)}
+              {renderInputForm()}
+            </div>
           </div>
-          <span className="ml-2 flex items-center gap-1 text-xs text-stone-400">
-            <span>{mobileOpen ? '收合' : '展開'}</span>
-            {mobileOpen ? <ChevronDown className="h-4 w-4" /> : <ChevronUp className="h-4 w-4" />}
-          </span>
-        </button>
+        ) : null
+      ) : (
+        /* 手機直向模式：底部精簡可收合聊天抽屜 */
+        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-stone-700/90 bg-stone-900/98 shadow-2xl backdrop-blur-md lg:hidden">
+          <button
+            type="button"
+            onClick={handleToggleMobile}
+            className="flex w-full items-center justify-between px-3 py-2 text-left"
+          >
+            <div className="flex min-w-0 items-center gap-2">
+              <MessageSquare className="h-4 w-4 shrink-0 text-emerald-400" />
+              <span className="shrink-0 text-sm font-bold text-stone-100">聊天室</span>
+              {!mobileOpen && unreadCount > 0 && (
+                <span className="shrink-0 rounded-full bg-rose-500 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                  {unreadCount > 99 ? '99+' : unreadCount}
+                </span>
+              )}
+              {!mobileOpen && latestMsg && (
+                <span className="truncate text-xs text-stone-400">
+                  {latestMsg.type === 'system'
+                    ? latestMsg.text
+                    : `${latestMsg.senderName}：${latestMsg.text}`}
+                </span>
+              )}
+            </div>
+            <span className="ml-2 flex items-center gap-1 text-xs text-stone-400">
+              <span>{mobileOpen ? '收合' : '展開'}</span>
+              {mobileOpen ? <ChevronDown className="h-4 w-4" /> : <ChevronUp className="h-4 w-4" />}
+            </span>
+          </button>
 
-        {mobileOpen && (
-          <div className="flex h-[48vh] max-h-[420px] flex-col border-t border-stone-800">
-            {renderMessageList(mobileEndRef)}
-            {renderInputForm()}
-          </div>
-        )}
-      </div>
+          {mobileOpen && (
+            <div className="flex h-[48vh] max-h-[420px] flex-col border-t border-stone-800">
+              {renderMessageList(mobileEndRef)}
+              {renderInputForm()}
+            </div>
+          )}
+        </div>
+      )}
     </>
   );
 }

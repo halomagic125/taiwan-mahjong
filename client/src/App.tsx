@@ -1,12 +1,33 @@
-import { Crown, DoorOpen, LogOut, Users, Volume2, VolumeX, Wifi, WifiOff } from 'lucide-react';
+import {
+  Crown,
+  DoorOpen,
+  Eye,
+  Headphones,
+  LogOut,
+  Maximize2,
+  MessageSquare,
+  Mic,
+  MicOff,
+  Minimize2,
+  PhoneCall,
+  PhoneOff,
+  Users,
+  Volume2,
+  VolumeX,
+  Wifi,
+  WifiOff,
+  X,
+} from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ChatPanel } from './components/ChatPanel';
 import { MahjongGameBoard } from './components/MahjongGameBoard';
 import { MahjongTable } from './components/MahjongTable';
+import { MobileLandscapeGuard } from './components/MobileLandscapeGuard';
 import { NicknameModal } from './components/NicknameModal';
 import { RoomLobby } from './components/RoomLobby';
 import { SpectatorList } from './components/SpectatorList';
 import { VoiceControls } from './components/VoiceControls';
+import { useMobileOrientation } from './hooks/useMobileOrientation';
 import { useSocket } from './hooks/useSocket';
 import { useWebRTC } from './hooks/useWebRTC';
 import {
@@ -91,6 +112,33 @@ export function App() {
   const [sfxOn, setSfxOn] = useState(true);
   const [editingNickname, setEditingNickname] = useState(false);
   const [joiningRoomId, setJoiningRoomId] = useState<RoomId | null>(null);
+  const [landscapeGuardDismissed, setLandscapeGuardDismissed] = useState(false);
+  const [landscapeSpectatorsOpen, setLandscapeSpectatorsOpen] = useState(false);
+  const [landscapeChatOpen, setLandscapeChatOpen] = useState(false);
+  const [landscapeChatUnread, setLandscapeChatUnread] = useState(0);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  const { isPhonePortrait, isPhoneLandscape } = useMobileOrientation();
+
+  useEffect(() => {
+    const onFsChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
+
+  const handleToggleFullscreen = async () => {
+    try {
+      if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+        await document.documentElement.requestFullscreen();
+      } else if (document.fullscreenElement && document.exitFullscreen) {
+        await document.exitFullscreen();
+      }
+    } catch {
+      // iOS Safari 等不支援原生 Fullscreen API 時略過
+    }
+  };
 
   const showToast = useCallback((text: string) => {
     setToast(text);
@@ -303,10 +351,34 @@ export function App() {
   };
 
   const isPlayingBoard = Boolean(inRoom && room?.gameStatus === 'playing' && gameState);
+  const isPhoneLandscapePlaying = isPlayingBoard && isPhoneLandscape;
   const showNicknameModal = (!nickname || editingNickname) && !resuming;
 
+  // 離開牌局或已成功轉為橫向時，重設直向提醒的「暫時略過」狀態
+  useEffect(() => {
+    if (!isPlayingBoard || isPhoneLandscape) {
+      setLandscapeGuardDismissed(false);
+    }
+    if (!isPhoneLandscapePlaying) {
+      setLandscapeSpectatorsOpen(false);
+      setLandscapeChatOpen(false);
+    }
+  }, [isPlayingBoard, isPhoneLandscape, isPhoneLandscapePlaying]);
+
   return (
-    <div className="flex h-dvh w-full flex-col overflow-hidden bg-stone-950 text-stone-100">
+    <div
+      className={`flex h-dvh w-full flex-col overflow-hidden bg-stone-950 text-stone-100 ${
+        isPhoneLandscapePlaying
+          ? 'pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)]'
+          : ''
+      }`}
+    >
+      {/* 手機直立開打時，引導使用者改為橫拿遊玩 */}
+      <MobileLandscapeGuard
+        visible={isPlayingBoard && isPhonePortrait && !landscapeGuardDismissed}
+        onDismissTemporarily={() => setLandscapeGuardDismissed(true)}
+      />
+
       {/* 重整自動恢復連線中畫面 */}
       {!inRoom && resuming && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/90 backdrop-blur-md">
@@ -329,19 +401,38 @@ export function App() {
         </div>
       )}
 
-      {/* 頂部導覽列 */}
-      <header className="flex shrink-0 items-center justify-between gap-1.5 border-b border-stone-800 bg-stone-900/95 px-2.5 py-1.5 sm:gap-2 sm:px-5 sm:py-2.5">
-        <div className="flex min-w-0 items-center gap-2">
-          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-amber-400/50 bg-emerald-900 text-xs font-black text-amber-300 sm:h-8 sm:w-8 sm:text-sm">
+      {/* 頂部導覽列（手機橫向開打時極致精簡為 30px 單列，並將語音／旁觀操作收整合併） */}
+      <header
+        className={`flex shrink-0 items-center justify-between gap-1.5 border-b border-stone-800 bg-stone-900/95 ${
+          isPhoneLandscapePlaying
+            ? 'h-8 px-2 py-0.5'
+            : 'px-2.5 py-1.5 sm:gap-2 sm:px-5 sm:py-2.5'
+        }`}
+      >
+        <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
+          <div
+            className={`flex shrink-0 items-center justify-center rounded-lg border border-amber-400/50 bg-emerald-900 font-black text-amber-300 ${
+              isPhoneLandscapePlaying ? 'h-5 w-5 text-[10px]' : 'h-7 w-7 text-xs sm:h-8 sm:w-8 sm:text-sm'
+            }`}
+          >
             發
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
-              <h1 className="truncate text-xs font-bold tracking-wide text-amber-100 sm:text-base">
-                台灣麻將（16 張）
+              <h1
+                className={`truncate font-bold tracking-wide text-amber-100 ${
+                  isPhoneLandscapePlaying ? 'text-[11px]' : 'text-xs sm:text-base'
+                }`}
+              >
+                台灣麻將
+                {!isPhoneLandscapePlaying && '（16 張）'}
               </h1>
               {inRoom && room?.roomName && (
-                <span className="shrink-0 rounded-md border border-emerald-400/45 bg-emerald-950/80 px-1.5 py-0.5 text-[10px] font-bold text-emerald-200 sm:text-xs">
+                <span
+                  className={`shrink-0 rounded-md border border-emerald-400/45 bg-emerald-950/80 font-bold text-emerald-200 ${
+                    isPhoneLandscapePlaying ? 'px-1 py-0 text-[9px]' : 'px-1.5 py-0.5 text-[10px] sm:text-xs'
+                  }`}
+                >
                   {room.roomName}
                 </span>
               )}
@@ -351,70 +442,174 @@ export function App() {
                 </span>
               )}
             </div>
-            <div className="flex items-center gap-1.5 text-[10px] text-stone-400 sm:gap-2 sm:text-[11px]">
-              <span className="inline-flex items-center gap-1">
-                {connected ? (
-                  <Wifi className="h-3 w-3 text-emerald-400" />
-                ) : (
-                  <WifiOff className="h-3 w-3 text-rose-400" />
-                )}
-                <span className="hidden sm:inline">{connected ? '連線正常' : '重新連線中...'}</span>
-              </span>
-              <span className="hidden sm:inline">•</span>
-              <span className="inline-flex items-center gap-1">
-                <Users className="h-3 w-3 text-amber-300" />
-                <span>
-                  {inRoom
-                    ? `房內 ${onlineCount}人${botCount > 0 ? `・電腦${botCount}` : ''}`
-                    : `大廳在線 ${onlineCount}人`}
+            {!isPhoneLandscapePlaying && (
+              <div className="flex items-center gap-1.5 text-[10px] text-stone-400 sm:gap-2 sm:text-[11px]">
+                <span className="inline-flex items-center gap-1">
+                  {connected ? (
+                    <Wifi className="h-3 w-3 text-emerald-400" />
+                  ) : (
+                    <WifiOff className="h-3 w-3 text-rose-400" />
+                  )}
+                  <span className="hidden sm:inline">{connected ? '連線正常' : '重新連線中...'}</span>
                 </span>
-              </span>
-            </div>
+                <span className="hidden sm:inline">•</span>
+                <span className="inline-flex items-center gap-1">
+                  <Users className="h-3 w-3 text-amber-300" />
+                  <span>
+                    {inRoom
+                      ? `房內 ${onlineCount}人${botCount > 0 ? `・電腦${botCount}` : ''}`
+                      : `大廳在線 ${onlineCount}人`}
+                  </span>
+                </span>
+              </div>
+            )}
           </div>
         </div>
 
-        {/* 右側音效開關、身份與返回大廳 */}
-        <div className="flex items-center gap-2">
+        {/* 右側控制列：手機橫向開打時直接內嵌精簡語音／旁觀鈕，省下整排垂直高度 */}
+        <div className="flex items-center gap-1.5 sm:gap-2">
+          {isPhoneLandscapePlaying && (
+            <>
+              {voiceState !== 'connected' ? (
+                <>
+                  <button
+                    type="button"
+                    disabled={voiceState === 'connecting' || isHostMuted}
+                    onClick={() => joinVoice(false)}
+                    className="flex items-center gap-0.5 rounded-lg bg-emerald-600 px-1.5 py-0.5 text-[10px] font-bold text-white disabled:opacity-45"
+                  >
+                    {isHostMuted ? <MicOff className="h-3 w-3" /> : <PhoneCall className="h-3 w-3" />}
+                    <span>{isHostMuted ? '禁麥' : '開語音'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={voiceState === 'connecting'}
+                    onClick={() => joinVoice(true)}
+                    className="flex items-center gap-0.5 rounded-lg border border-stone-700 bg-stone-800 px-1.5 py-0.5 text-[10px] font-medium text-emerald-200"
+                  >
+                    <Headphones className="h-3 w-3" />
+                    <span>收聽</span>
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={toggleMute}
+                    disabled={!hasMic || isHostMuted}
+                    className={`flex items-center gap-0.5 rounded-lg px-1.5 py-0.5 text-[10px] font-bold disabled:opacity-55 ${
+                      isHostMuted || !hasMic || isMuted
+                        ? 'border border-rose-500/60 bg-rose-950/80 text-rose-200'
+                        : 'bg-emerald-600 text-white'
+                    }`}
+                  >
+                    {isHostMuted || !hasMic || isMuted ? (
+                      <MicOff className="h-3 w-3" />
+                    ) : (
+                      <Mic className="h-3 w-3" />
+                    )}
+                    <span>{isHostMuted ? '房長靜音' : !hasMic ? '僅收聽' : isMuted ? '開麥' : '靜音'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={leaveVoice}
+                    className="flex items-center gap-0.5 rounded-lg border border-stone-700 bg-stone-800 px-1.5 py-0.5 text-[10px] text-stone-300"
+                  >
+                    <PhoneOff className="h-3 w-3" />
+                  </button>
+                </>
+              )}
+
+              {(room?.spectators.length ?? 0) > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setLandscapeSpectatorsOpen((prev) => !prev)}
+                  className="flex items-center gap-0.5 rounded-lg border border-amber-400/45 bg-amber-950/50 px-1.5 py-0.5 text-[10px] font-bold text-amber-200"
+                >
+                  <Eye className="h-3 w-3" />
+                  <span>旁觀({room?.spectators.length ?? 0})</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  setLandscapeChatOpen((prev) => !prev);
+                  setLandscapeChatUnread(0);
+                }}
+                className="relative flex items-center gap-0.5 rounded-lg border border-emerald-400/45 bg-emerald-950/60 px-1.5 py-0.5 text-[10px] font-bold text-emerald-200"
+              >
+                <MessageSquare className="h-3 w-3" />
+                <span>聊天</span>
+                {landscapeChatUnread > 0 && !landscapeChatOpen && (
+                  <span className="rounded-full bg-rose-500 px-1 text-[8.5px] font-black text-white">
+                    {landscapeChatUnread > 99 ? '99+' : landscapeChatUnread}
+                  </span>
+                )}
+              </button>
+
+              {typeof document !== 'undefined' && document.fullscreenEnabled && (
+                <button
+                  type="button"
+                  onClick={handleToggleFullscreen}
+                  title={isFullscreen ? '退出全螢幕' : '切換全螢幕'}
+                  className="flex items-center gap-0.5 rounded-lg border border-stone-700 bg-stone-800 px-1.5 py-0.5 text-[10px] font-medium text-stone-200"
+                >
+                  {isFullscreen ? <Minimize2 className="h-3 w-3" /> : <Maximize2 className="h-3 w-3" />}
+                  <span>{isFullscreen ? '退出' : '全螢幕'}</span>
+                </button>
+              )}
+            </>
+          )}
+
           <button
             type="button"
             onClick={handleToggleSfx}
             title={sfxOn ? '關閉打牌音效' : '開啟打牌音效'}
-            className={`flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition active:scale-95 ${
+            className={`flex items-center gap-1 rounded-xl border font-medium transition active:scale-95 ${
+              isPhoneLandscapePlaying ? 'px-1.5 py-0.5 text-[10px]' : 'px-2.5 py-1.5 text-xs'
+            } ${
               sfxOn
                 ? 'border-emerald-500/40 bg-emerald-950/50 text-emerald-200 hover:bg-emerald-900/60'
                 : 'border-stone-700 bg-stone-800 text-stone-400 hover:text-stone-200'
             }`}
           >
-            {sfxOn ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5" />}
-            <span className="hidden sm:inline">{sfxOn ? '音效開' : '音效關'}</span>
+            {sfxOn ? (
+              <Volume2 className={isPhoneLandscapePlaying ? 'h-3 w-3' : 'h-3.5 w-3.5'} />
+            ) : (
+              <VolumeX className={isPhoneLandscapePlaying ? 'h-3 w-3' : 'h-3.5 w-3.5'} />
+            )}
+            {!isPhoneLandscapePlaying && <span className="hidden sm:inline">{sfxOn ? '音效開' : '音效關'}</span>}
           </button>
 
           {inRoom && myPlayer && (
             <>
-              <div className="flex items-center gap-2 rounded-xl border border-stone-700/80 bg-stone-800/80 px-2.5 py-1.5 text-xs">
-                <span
-                  style={{ backgroundColor: myPlayer.avatarColor }}
-                  className={`h-2.5 w-2.5 rounded-full ${
-                    !isHostMuted && isLocalSpeaking ? 'ring-2 ring-emerald-400' : ''
-                  }`}
-                />
-                {room?.hostId === myPlayer.id && (
-                  <span className="inline-flex items-center gap-0.5 rounded bg-amber-400 px-1 py-0.5 text-[9px] font-black text-stone-950">
-                    <Crown className="h-2.5 w-2.5" />
-                    房長
+              {!isPhoneLandscapePlaying && (
+                <div className="flex items-center gap-2 rounded-xl border border-stone-700/80 bg-stone-800/80 px-2.5 py-1.5 text-xs">
+                  <span
+                    style={{ backgroundColor: myPlayer.avatarColor }}
+                    className={`h-2.5 w-2.5 rounded-full ${
+                      !isHostMuted && isLocalSpeaking ? 'ring-2 ring-emerald-400' : ''
+                    }`}
+                  />
+                  {room?.hostId === myPlayer.id && (
+                    <span className="inline-flex items-center gap-0.5 rounded bg-amber-400 px-1 py-0.5 text-[9px] font-black text-stone-950">
+                      <Crown className="h-2.5 w-2.5" />
+                      房長
+                    </span>
+                  )}
+                  <span className="max-w-[84px] truncate font-bold text-stone-100 sm:max-w-[130px]">
+                    {myPlayer.nickname}
                   </span>
-                )}
-                <span className="max-w-[84px] truncate font-bold text-stone-100 sm:max-w-[130px]">
-                  {myPlayer.nickname}
-                </span>
-                <span
-                  className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
-                    myPlayer.seat ? 'bg-amber-500/20 text-amber-300' : 'bg-stone-700 text-stone-300'
-                  }`}
-                >
-                  {myPlayer.seat ? SEAT_LABELS[myPlayer.seat] : '旁觀聊天'}
-                </span>
-              </div>
+                  <span
+                    className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
+                      myPlayer.seat ? 'bg-amber-500/20 text-amber-300' : 'bg-stone-700 text-stone-300'
+                    }`}
+                  >
+                    {myPlayer.seat ? SEAT_LABELS[myPlayer.seat] : '旁觀聊天'}
+                  </span>
+                </div>
+              )}
 
               {myPlayer.seat && room?.gameStatus !== 'playing' && (
                 <button
@@ -431,16 +626,44 @@ export function App() {
                 type="button"
                 onClick={handleLeaveRoom}
                 title="離開目前房間並回到雙房大廳"
-                className="flex items-center gap-1 rounded-xl border border-rose-500/45 bg-rose-950/55 px-2 py-1.5 text-[11px] font-bold text-rose-200 transition hover:border-rose-400 hover:bg-rose-900/75 active:scale-95 sm:px-2.5 sm:text-xs"
+                className={`flex items-center gap-1 rounded-xl border border-rose-500/45 bg-rose-950/55 font-bold text-rose-200 transition hover:border-rose-400 hover:bg-rose-900/75 active:scale-95 ${
+                  isPhoneLandscapePlaying ? 'px-1.5 py-0.5 text-[10px]' : 'px-2 py-1.5 text-[11px] sm:px-2.5 sm:text-xs'
+                }`}
               >
-                <DoorOpen className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">返回大廳</span>
-                <span className="sm:hidden">大廳</span>
+                <DoorOpen className={isPhoneLandscapePlaying ? 'h-3 w-3' : 'h-3.5 w-3.5'} />
+                <span className={isPhoneLandscapePlaying ? '' : 'hidden sm:inline'}>
+                  {isPhoneLandscapePlaying ? '大廳' : '返回大廳'}
+                </span>
+                {!isPhoneLandscapePlaying && <span className="sm:hidden">大廳</span>}
               </button>
             </>
           )}
         </div>
       </header>
+
+      {/* 手機橫向開打時的浮動旁觀管理彈窗（讓房長橫屏一樣能一鍵靜音旁觀者） */}
+      {isPhoneLandscapePlaying && landscapeSpectatorsOpen && (room?.spectators.length ?? 0) > 0 && (
+        <div className="fixed right-2 top-9 z-40 w-80 max-w-[92vw] rounded-2xl border border-amber-400/40 bg-stone-950/95 p-2 shadow-2xl backdrop-blur-md">
+          <div className="mb-1 flex items-center justify-between px-1 text-[11px] font-bold text-amber-200">
+            <span>旁觀／聊天成員管理</span>
+            <button
+              type="button"
+              onClick={() => setLandscapeSpectatorsOpen(false)}
+              className="rounded p-0.5 text-stone-400 hover:text-white"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+          <SpectatorList
+            spectators={room?.spectators ?? []}
+            hostId={room?.hostId ?? null}
+            myPlayerId={sessionId}
+            speakingMap={mergedSpeakingMap}
+            compact
+            onHostMute={handleHostMuteSpectator}
+          />
+        </div>
+      )}
 
       {/* 主內容區：未進房顯示雙房大廳；進房後顯示獨立麻將桌＋語音＋聊天室 */}
       {!inRoom ? (
@@ -455,31 +678,35 @@ export function App() {
       ) : (
         <div className="flex min-h-0 flex-1 overflow-hidden">
           <main
-            className={`flex min-h-0 flex-1 flex-col gap-1 pt-0.5 sm:gap-3 sm:px-5 sm:pt-2.5 lg:pb-4 ${
-              isPlayingBoard
-                ? 'overflow-hidden px-0.5 pb-10'
-                : 'custom-scrollbar overflow-y-auto px-1.5 pb-11'
+            className={`flex min-h-0 flex-1 flex-col ${
+              isPhoneLandscapePlaying
+                ? 'gap-0 overflow-hidden p-0.5'
+                : isPlayingBoard
+                  ? 'gap-1 overflow-hidden px-0.5 pb-10 pt-0.5 sm:gap-3 sm:px-5 sm:pt-2.5 lg:pb-4'
+                  : 'custom-scrollbar gap-1.5 overflow-y-auto px-1.5 pb-11 pt-0.5 sm:gap-3 sm:px-5 sm:pt-2.5 lg:pb-4'
             }`}
           >
-            {/* 語音控制列 */}
-            <div className="shrink-0">
-              <VoiceControls
-                voiceState={voiceState}
-                isMuted={isMuted}
-                isHostMuted={isHostMuted}
-                hasMic={hasMic}
-                isLocalSpeaking={!isHostMuted && isLocalSpeaking}
-                connectedPeerCount={connectedPeerCount}
-                inVoiceTotalCount={inVoiceTotalCount}
-                voiceError={voiceError}
-                audioBlocked={audioBlocked}
-                compact={isPlayingBoard}
-                onJoinVoice={joinVoice}
-                onLeaveVoice={leaveVoice}
-                onToggleMute={toggleMute}
-                onUnlockAudio={unlockAudio}
-              />
-            </div>
+            {/* 語音控制列（手機橫向開打時已整合至頂部精簡條） */}
+            {!isPhoneLandscapePlaying && (
+              <div className="shrink-0">
+                <VoiceControls
+                  voiceState={voiceState}
+                  isMuted={isMuted}
+                  isHostMuted={isHostMuted}
+                  hasMic={hasMic}
+                  isLocalSpeaking={!isHostMuted && isLocalSpeaking}
+                  connectedPeerCount={connectedPeerCount}
+                  inVoiceTotalCount={inVoiceTotalCount}
+                  voiceError={voiceError}
+                  audioBlocked={audioBlocked}
+                  compact={isPlayingBoard}
+                  onJoinVoice={joinVoice}
+                  onLeaveVoice={leaveVoice}
+                  onToggleMute={toggleMute}
+                  onUnlockAudio={unlockAudio}
+                />
+              </div>
+            )}
 
             {/* 該房間的單一麻將桌或正式 16 張牌局 */}
             <div
@@ -496,6 +723,7 @@ export function App() {
                   myPlayerId={sessionId}
                   mySeat={myPlayer?.seat ?? null}
                   speakingMap={mergedSpeakingMap}
+                  phoneLandscape={isPhoneLandscape}
                   onRollSeatDice={handleRollSeatDice}
                   onPickSeatWind={handlePickSeatWind}
                   onDiscard={handleDiscard}
@@ -536,8 +764,8 @@ export function App() {
               )}
             </div>
 
-            {/* 旁觀／聊天成員名單（非牌桌上成員；房長可在此一鍵靜音／解除靜音其麥克風） */}
-            {!(isPlayingBoard && (room?.spectators.length ?? 0) === 0) && (
+            {/* 旁觀／聊天成員名單（手機橫向開打時已收至頂部「旁觀」彈窗，不佔牌桌空間） */}
+            {!isPhoneLandscapePlaying && !(isPlayingBoard && (room?.spectators.length ?? 0) === 0) && (
               <div className="shrink-0">
                 <SpectatorList
                   spectators={room?.spectators ?? []}
@@ -552,7 +780,15 @@ export function App() {
           </main>
 
           {/* 該房間獨立的即時聊天室 */}
-          <ChatPanel messages={messages} myPlayerId={sessionId} onSend={handleSendChat} />
+          <ChatPanel
+            messages={messages}
+            myPlayerId={sessionId}
+            phoneLandscape={isPhoneLandscapePlaying}
+            externalOpen={landscapeChatOpen}
+            onExternalClose={() => setLandscapeChatOpen(false)}
+            onUnreadChange={setLandscapeChatUnread}
+            onSend={handleSendChat}
+          />
         </div>
       )}
     </div>
