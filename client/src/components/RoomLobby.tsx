@@ -55,20 +55,20 @@ export function RoomLobby({
   const totalOnline = displayRooms.reduce((acc, r) => acc + r.onlineCount, 0);
 
   return (
-    <div className="custom-scrollbar flex flex-1 flex-col items-center overflow-y-auto px-3 py-5 sm:px-6 sm:py-8">
-      <div className="w-full max-w-4xl space-y-5">
+    <div className="custom-scrollbar flex flex-1 flex-col items-center overflow-y-auto px-2.5 py-2.5 sm:px-6 sm:py-6">
+      <div className="w-full max-w-4xl space-y-3 sm:space-y-5">
         {/* 大廳歡迎橫幅 */}
-        <div className="rounded-3xl border border-emerald-500/25 bg-gradient-to-br from-emerald-950/80 via-stone-900/95 to-stone-950 p-5 shadow-2xl sm:p-6">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="rounded-2xl border border-emerald-500/25 bg-gradient-to-br from-emerald-950/80 via-stone-900/95 to-stone-950 p-3.5 shadow-2xl sm:rounded-3xl sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3">
             <div>
-              <div className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/35 bg-amber-500/10 px-3 py-1 text-xs font-bold text-amber-300">
-                <Sparkles className="h-3.5 w-3.5" />
+              <div className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/35 bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-bold text-amber-300 sm:px-3 sm:py-1 sm:text-xs">
+                <Sparkles className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
                 <span>台灣 16 張多人連線麻將大廳</span>
               </div>
-              <h2 className="mt-2.5 text-xl font-black tracking-wide text-stone-100 sm:text-2xl">
+              <h2 className="mt-1.5 text-lg font-black tracking-wide text-stone-100 sm:mt-2.5 sm:text-2xl">
                 選擇要進入的牌桌房間
               </h2>
-              <p className="mt-1 text-xs text-stone-400 sm:text-sm">
+              <p className="mt-0.5 text-[11px] text-stone-400 sm:mt-1 sm:text-sm">
                 大廳共開放 <span className="font-bold text-amber-200">2 間獨立房間</span>，每間房各有 1 張麻將桌、專屬聊天室與語音頻道；未入座也可進房觀戰聊天！
               </p>
             </div>

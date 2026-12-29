@@ -367,13 +367,7 @@ export function App() {
   }, [isPlayingBoard, isPhoneLandscape, isPhoneLandscapeInRoom]);
 
   return (
-    <div
-      className={`flex h-dvh w-full flex-col overflow-hidden bg-stone-950 text-stone-100 ${
-        isPhoneLandscape
-          ? 'pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)]'
-          : ''
-      }`}
-    >
+    <div className="fixed inset-0 flex h-full w-full flex-col overflow-hidden bg-stone-950 text-stone-100">
       {/* 手機直立開打時，引導使用者改為橫拿遊玩 */}
       <MobileLandscapeGuard
         visible={isPlayingBoard && isPhonePortrait && !landscapeGuardDismissed}
