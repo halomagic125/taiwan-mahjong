@@ -281,6 +281,61 @@ export function registerSocketHandlers(io: Server, room: RoomState): void {
       callback?.({ ok: true });
     });
 
+    socket.on('game:leave-table', (callback?: (res: ActionResult) => void) => {
+      const result = room.leaveTableMidGame(socket.id);
+      if (!result.ok) {
+        callback?.({ ok: false, error: result.error });
+        return;
+      }
+
+      if (result.endedGame) {
+        if (engine) {
+          engine.destroy();
+          engine = null;
+        }
+        botRunner.clearAll();
+        botChatter.clearAll();
+        lastChatterEventId = null;
+      }
+
+      io.emit('room:state', room.getSnapshot());
+      io.emit('chat:message', result.systemMessage);
+      broadcastGameState();
+      if (!result.endedGame) {
+        botRunner.scheduleIfNeeded();
+      }
+      callback?.({ ok: true });
+    });
+
+    socket.on('lobby:leave', (callback?: (res: ActionResult) => void) => {
+      const result = room.leaveRoom(socket.id);
+      if (!result.ok) {
+        callback?.({ ok: false, error: result.error });
+        return;
+      }
+
+      if (result.wasInVoice) {
+        socket.broadcast.emit('voice:peer-left', { peerId: socket.id });
+      }
+      if (result.endedGame) {
+        if (engine) {
+          engine.destroy();
+          engine = null;
+        }
+        botRunner.clearAll();
+        botChatter.clearAll();
+        lastChatterEventId = null;
+      }
+
+      io.emit('room:state', room.getSnapshot());
+      io.emit('chat:message', result.systemMessage);
+      broadcastGameState();
+      if (!result.endedGame) {
+        botRunner.scheduleIfNeeded();
+      }
+      callback?.({ ok: true });
+    });
+
     socket.on('game:return-lobby', (callback?: (res: ActionResult) => void) => {
       const result = room.returnToLobby(socket.id, handleGraceExpired);
       if (!result.ok) {

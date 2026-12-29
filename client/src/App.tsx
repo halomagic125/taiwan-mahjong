@@ -1,4 +1,4 @@
-import { Crown, LogOut, Users, Volume2, VolumeX, Wifi, WifiOff } from 'lucide-react';
+import { Crown, DoorOpen, LogOut, Users, Volume2, VolumeX, Wifi, WifiOff } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ChatPanel } from './components/ChatPanel';
 import { MahjongGameBoard } from './components/MahjongGameBoard';
@@ -28,8 +28,10 @@ export function App() {
     myPlayer,
     speakingMap,
     joinLobby,
+    leaveRoom,
     sitDown,
     standUp,
+    leaveTableMidGame,
     kickFromSeat,
     addBot,
     removeBot,
@@ -132,6 +134,37 @@ export function App() {
   const handleStand = async () => {
     const res = await standUp();
     if (!res.ok && res.error) showToast(res.error);
+  };
+
+  const handleLeaveTable = async () => {
+    const confirmed = window.confirm(
+      '確定要中途離桌嗎？\n若桌上還有其他牌友，您的位置將改由中級電腦代打接手；若無其他真人則直接返回大廳。',
+    );
+    if (!confirmed) return;
+    const res = await leaveTableMidGame();
+    if (!res.ok && res.error) {
+      showToast(res.error);
+    } else {
+      showToast('您已中途離桌');
+    }
+  };
+
+  const handleLeaveRoom = async () => {
+    const isPlayingSeated = Boolean(room?.gameStatus === 'playing' && myPlayer?.seat);
+    const confirmed = window.confirm(
+      isPlayingSeated
+        ? '目前正在打牌中，確定要退出房間嗎？\n若桌上還有其他牌友，您的座位將改由電腦代打接手。'
+        : '確定要退出房間並回到大廳入口嗎？',
+    );
+    if (!confirmed) return;
+
+    leaveVoice();
+    const res = await leaveRoom();
+    if (!res.ok && res.error) {
+      showToast(res.error);
+    } else {
+      showToast('您已退出房間');
+    }
   };
 
   const handleKick = async (seat: SeatKey) => {
@@ -316,12 +349,23 @@ export function App() {
                 <button
                   type="button"
                   onClick={handleStand}
-                  className="hidden items-center gap-1 rounded-xl border border-stone-700 bg-stone-800 px-2.5 py-1.5 text-xs font-medium text-stone-200 transition hover:border-rose-500/60 hover:bg-rose-950/60 hover:text-rose-200 sm:flex"
+                  className="hidden items-center gap-1 rounded-xl border border-stone-700 bg-stone-800 px-2.5 py-1.5 text-xs font-medium text-stone-200 transition hover:border-amber-400/60 hover:bg-amber-950/50 hover:text-amber-200 sm:flex"
                 >
                   <LogOut className="h-3.5 w-3.5" />
                   <span>離座</span>
                 </button>
               )}
+
+              <button
+                type="button"
+                onClick={handleLeaveRoom}
+                title="退出房間並回到入口畫面"
+                className="flex items-center gap-1 rounded-xl border border-rose-500/45 bg-rose-950/55 px-2 py-1.5 text-[11px] font-bold text-rose-200 transition hover:border-rose-400 hover:bg-rose-900/75 active:scale-95 sm:px-2.5 sm:text-xs"
+              >
+                <DoorOpen className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">退出房間</span>
+                <span className="sm:hidden">退出</span>
+              </button>
             </>
           )}
         </div>
@@ -376,6 +420,7 @@ export function App() {
                 onZimo={handleZimo}
                 onSelfKong={handleSelfKong}
                 onNextRound={handleNextRound}
+                onLeaveTable={handleLeaveTable}
                 onReturnToLobby={handleReturnToLobby}
               />
             ) : (

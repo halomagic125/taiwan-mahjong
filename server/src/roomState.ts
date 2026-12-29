@@ -434,6 +434,159 @@ export class RoomState {
     };
   }
 
+  /**
+   * 牌局進行中「中途離桌」：
+   * - 若桌上還有其他真人玩家，原座位改由中級代打電腦接手，離桌者退為觀戰者
+   * - 若桌上已無任何真人玩家，結束牌局並返回大廳
+   */
+  public leaveTableMidGame(
+    socketId: string,
+  ):
+    | { ok: true; endedGame: boolean; seat: SeatKey; systemMessage: ChatMessage }
+    | { ok: false; error: string } {
+    const player = this.getPlayerBySocket(socketId);
+    if (!player) return { ok: false, error: '尚未加入大廳' };
+    if (this.gameStatus !== 'playing') return { ok: false, error: '目前不在牌局中，請直接點離座' };
+    if (!player.seat) return { ok: false, error: '您目前不在牌桌上' };
+
+    const seat = player.seat;
+    const seatLabel = SEAT_LABELS[seat];
+    const otherHumanSeated = SEAT_ORDER.some((s) => {
+      if (s === seat) return false;
+      const sid = this.seats[s];
+      if (!sid) return false;
+      const p = this.players.get(sid);
+      return Boolean(p && !p.isBot);
+    });
+
+    if (!otherHumanSeated) {
+      // 桌上已無其他真人：直接站起並結束牌局返回大廳
+      this.seats[seat] = null;
+      player.seat = null;
+      this.gameStatus = 'waiting';
+      this.startedBy = undefined;
+      this.startedAt = undefined;
+      this.recomputeGameStatus();
+      const systemMessage = this.addSystemMessage(
+        `${player.nickname} 已中途離桌（${seatLabel}），桌上已無其他真人，牌桌已返回大廳`,
+      );
+      return { ok: true, endedGame: true, seat, systemMessage };
+    }
+
+    // 尚有其他真人在打：安排中級代打電腦接手原座位與手牌，原玩家轉為觀戰者
+    const subBotId = `bot_${seat}_${crypto.randomUUID().slice(0, 8)}`;
+    const subBot: PlayerInfo = {
+      id: subBotId,
+      socketId: null,
+      nickname: `代打_${player.nickname}`.slice(0, 16),
+      avatarColor: BOT_COLORS.medium,
+      seat,
+      isConnected: true,
+      isBot: true,
+      botDifficulty: 'medium',
+      inVoice: false,
+      isMuted: true,
+      isSpeaking: false,
+      hasMic: false,
+      joinedAt: Date.now(),
+    };
+
+    player.seat = null;
+    this.players.set(subBotId, subBot);
+    this.seats[seat] = subBotId;
+
+    const systemMessage = this.addSystemMessage(
+      `${player.nickname} 已中途離桌（${seatLabel}），改由電腦「${subBot.nickname}」代打接手！`,
+    );
+    return { ok: true, endedGame: false, seat, systemMessage };
+  }
+
+  /**
+   * 玩家主動「退出房間」：
+   * - 立即清除座位（牌局中若有其他真人則交由電腦代打，否則結束牌局）
+   * - 立即移出玩家名單（不留斷線寬限幽靈），若為房長自動交接給下一位真人
+   */
+  public leaveRoom(
+    socketId: string,
+  ):
+    | {
+        ok: true;
+        wasInVoice: boolean;
+        endedGame: boolean;
+        systemMessage: ChatMessage;
+      }
+    | { ok: false; error: string } {
+    const player = this.getPlayerBySocket(socketId);
+    if (!player) return { ok: false, error: '尚未加入房間' };
+
+    const sessionId = player.id;
+    const wasInVoice = player.inVoice;
+    const prevSeat = player.seat;
+    const wasHost = this.hostId === sessionId;
+    let endedGame = false;
+    let takeoverNote = '';
+
+    this.clearGraceTimer(sessionId);
+    this.socketToSession.delete(socketId);
+
+    if (prevSeat && this.seats[prevSeat] === sessionId) {
+      if (this.gameStatus === 'playing') {
+        const otherHumanSeated = SEAT_ORDER.some((s) => {
+          if (s === prevSeat) return false;
+          const sid = this.seats[s];
+          if (!sid) return false;
+          const p = this.players.get(sid);
+          return Boolean(p && !p.isBot);
+        });
+
+        if (otherHumanSeated) {
+          const subBotId = `bot_${prevSeat}_${crypto.randomUUID().slice(0, 8)}`;
+          const subBot: PlayerInfo = {
+            id: subBotId,
+            socketId: null,
+            nickname: `代打_${player.nickname}`.slice(0, 16),
+            avatarColor: BOT_COLORS.medium,
+            seat: prevSeat,
+            isConnected: true,
+            isBot: true,
+            botDifficulty: 'medium',
+            inVoice: false,
+            isMuted: true,
+            isSpeaking: false,
+            hasMic: false,
+            joinedAt: Date.now(),
+          };
+          this.players.set(subBotId, subBot);
+          this.seats[prevSeat] = subBotId;
+          takeoverNote = `，${SEAT_LABELS[prevSeat]}改由電腦代打`;
+        } else {
+          this.seats[prevSeat] = null;
+          this.gameStatus = 'waiting';
+          this.startedBy = undefined;
+          this.startedAt = undefined;
+          endedGame = true;
+          takeoverNote = '，牌局已結束返回大廳';
+        }
+      } else {
+        this.seats[prevSeat] = null;
+      }
+    }
+
+    this.players.delete(sessionId);
+    if (wasHost) {
+      this.hostId = null;
+    }
+    const newHost = wasHost ? this.ensureHost() : null;
+    this.recomputeGameStatus();
+
+    let text = `${player.nickname} 已退出房間${takeoverNote}`;
+    if (newHost) {
+      text += `，由「${newHost.nickname}」接任房長`;
+    }
+    const systemMessage = this.addSystemMessage(text);
+    return { ok: true, wasInVoice, endedGame, systemMessage };
+  }
+
   /** 在指定空位加入指定難度的電腦玩家 */
   public addBot(
     socketId: string,

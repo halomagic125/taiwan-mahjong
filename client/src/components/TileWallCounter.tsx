@@ -2,18 +2,19 @@ import { useEffect, useRef, useState } from 'react';
 
 interface TileWallCounterProps {
   playableRemaining: number;
+  wallRemaining: number;
   compact?: boolean;
 }
 
-const MAX_PLAYABLE_TILES = 64; // 144 - 65(開局四家手牌) - 16(海底保留) ≈ 63 張
+const TOTAL_PLAYABLE_SLOTS = 64; // 32 墩可摸區
+const DEAD_WALL_SLOTS = 16; // 最後 8 墩（16 張）海底保留不能摸
 
 /**
- * 視覺化麻將牌山倒數元件：
- * - 以立體翡翠牌墩 SVG 顯示剩餘牌量（隨張數減少而遞減）
- * - 每次張數減少觸發「摸牌飛起」微動畫與大字號跳動
- * - 剩餘 <= 10 張進入紅金海底倒數警示
+ * 1:1 視覺化麻將牌山倒數元件（共 40 墩 = 80 張，分上下兩排各 20 墩）：
+ * - 前 32 墩（64 張）：翡翠綠可摸牌，每摸 1 張就精準少掉 1 張（先抽上層再抽下層）
+ * - 最後 8 墩（16 張）：紅金色海底保留牆，以虛線分隔，標示不可再摸（摸至此線即流局）
  */
-export function TileWallCounter({ playableRemaining, compact = false }: TileWallCounterProps) {
+export function TileWallCounter({ playableRemaining, wallRemaining, compact = false }: TileWallCounterProps) {
   const prevCountRef = useRef(playableRemaining);
   const [pulseId, setPulseId] = useState(0);
 
@@ -24,12 +25,20 @@ export function TileWallCounter({ playableRemaining, compact = false }: TileWall
     prevCountRef.current = playableRemaining;
   }, [playableRemaining]);
 
-  const pct = Math.max(0, Math.min(100, (playableRemaining / MAX_PLAYABLE_TILES) * 100));
-  const totalStacks = 8;
-  const activeStacks = playableRemaining === 0 ? 0 : Math.max(1, Math.ceil((pct / 100) * totalStacks));
+  const clampedPlayable = Math.max(0, Math.min(TOTAL_PLAYABLE_SLOTS, playableRemaining));
+  const drawnCount = TOTAL_PLAYABLE_SLOTS - clampedPlayable; // 已從左邊抽走的張數（0..64）
+  const deadCount = Math.max(0, Math.min(DEAD_WALL_SLOTS, wallRemaining - playableRemaining));
 
-  const isCritical = playableRemaining <= 10;
-  const isLow = playableRemaining > 10 && playableRemaining <= 22;
+  const isCritical = clampedPlayable <= 10;
+  const isLow = clampedPlayable > 10 && clampedPlayable <= 22;
+
+  // 計算剛被摸走的那一張牌的座標，用來放置彈飛微動畫
+  const lastDrawnSlot = Math.max(0, Math.min(TOTAL_PLAYABLE_SLOTS - 1, drawnCount - 1));
+  const lastStack = Math.floor(lastDrawnSlot / 2);
+  const lastRow = lastStack < 20 ? 0 : 1;
+  const lastCol = lastStack % 20;
+  const popLeftPct = ((lastCol + 0.5) / 20) * 100;
+  const popTopPct = lastRow === 0 ? 18 : 62;
 
   const badgeTone = isCritical
     ? 'border-rose-400/90 bg-rose-950/85 text-rose-200 shadow-rose-500/30'
@@ -37,91 +46,161 @@ export function TileWallCounter({ playableRemaining, compact = false }: TileWall
       ? 'border-amber-400/80 bg-amber-950/75 text-amber-200 shadow-amber-500/20'
       : 'border-emerald-400/55 bg-stone-950/85 text-emerald-100 shadow-emerald-950/40';
 
-  const numberTone = isCritical
-    ? 'text-rose-300'
-    : isLow
-      ? 'text-amber-300'
-      : 'text-amber-200';
+  const numberTone = isCritical ? 'text-rose-300' : isLow ? 'text-amber-300' : 'text-amber-200';
 
-  const barTone = isCritical ? 'bg-rose-500' : isLow ? 'bg-amber-400' : 'bg-emerald-400';
+  const renderWallRow = (rowIdx: 0 | 1) => {
+    const startStack = rowIdx * 20;
+    const yBase = rowIdx === 0 ? 2 : 30;
+
+    return Array.from({ length: 20 }).map((_, col) => {
+      const stackIdx = startStack + col;
+      const isDeadStack = stackIdx >= 32; // 第 32..39 墩 = 最後 8 墩（16 張）
+      const topSlot = stackIdx * 2;
+      const botSlot = stackIdx * 2 + 1;
+
+      const x = 2 + col * 10.2 + (isDeadStack ? 3 : 0); // 紅金留底牆前多留 3px 間隔
+
+      let topPresent: boolean;
+      let botPresent: boolean;
+      if (isDeadStack) {
+        const deadOffset = (stackIdx - 32) * 2;
+        topPresent = deadOffset < deadCount;
+        botPresent = deadOffset + 1 < deadCount;
+      } else {
+        topPresent = topSlot >= drawnCount;
+        botPresent = botSlot >= drawnCount;
+      }
+
+      const topFill = isDeadStack
+        ? '#be123c'
+        : isCritical
+          ? '#f59e0b'
+          : '#10b981';
+      const topStroke = isDeadStack
+        ? '#fda4af'
+        : isCritical
+          ? '#fde68a'
+          : '#6ee7b7';
+      const botFill = isDeadStack
+        ? '#881337'
+        : isCritical
+          ? '#b45309'
+          : '#047857';
+      const botStroke = isDeadStack ? '#fb7185' : '#34d399';
+
+      return (
+        <g key={stackIdx}>
+          {/* 留底 16 張前的金色虛線分隔線 */}
+          {stackIdx === 32 && (
+            <line
+              x1={x - 2.2}
+              y1={yBase - 1}
+              x2={x - 2.2}
+              y2={yBase + 22}
+              stroke="#fbbf24"
+              strokeWidth="1.2"
+              strokeDasharray="2 1.5"
+            />
+          )}
+
+          {/* 下層牌 */}
+          <rect
+            x={x}
+            y={yBase + 10.5}
+            width="8.4"
+            height="9.8"
+            rx="1.5"
+            fill={botPresent ? botFill : '#1c1917'}
+            stroke={botPresent ? botStroke : '#44403c'}
+            strokeWidth="0.7"
+            opacity={botPresent ? 1 : 0.25}
+          />
+          {botPresent && (
+            <rect
+              x={x + 0.6}
+              y={yBase + 18.2}
+              width="7.2"
+              height="1.7"
+              rx="0.5"
+              fill={isDeadStack ? '#fde68a' : '#fef3c7'}
+            />
+          )}
+
+          {/* 上層牌 */}
+          <rect
+            x={x}
+            y={yBase + 1}
+            width="8.4"
+            height="9.8"
+            rx="1.5"
+            fill={topPresent ? topFill : '#1c1917'}
+            stroke={topPresent ? topStroke : '#44403c'}
+            strokeWidth="0.75"
+            opacity={topPresent ? 1 : 0.22}
+          />
+          {topPresent && (
+            <rect
+              x={x + 0.6}
+              y={yBase + 8.8}
+              width="7.2"
+              height="1.6"
+              rx="0.5"
+              fill={isDeadStack ? '#fef08a' : '#fffbeb'}
+            />
+          )}
+        </g>
+      );
+    });
+  };
 
   return (
     <div
-      className={`relative flex items-center gap-2 rounded-xl border shadow-md transition-colors ${badgeTone} ${
-        compact ? 'px-2 py-1' : 'px-3 py-1.5'
-      } ${isCritical ? 'animate-pulse' : ''}`}
-      title={`牌牆還可摸 ${playableRemaining} 張（留 16 張流局）`}
+      className={`flex w-full flex-col gap-1.5 rounded-xl border shadow-md transition-colors ${badgeTone} ${
+        compact ? 'px-2 py-1.5' : 'px-2.5 py-2'
+      }`}
+      title={`可摸剩 ${clampedPlayable} 張，最後 ${deadCount} 張（8 墩）為海底保留流局牆`}
     >
-      {/* 3D 麻將牌山圖片＋抽牌彈飛動畫 */}
-      <div className="relative shrink-0">
-        <svg
-          viewBox="0 0 88 32"
-          className={compact ? 'h-6 w-14' : 'h-7 w-16 sm:h-8 sm:w-20'}
-          aria-label="剩餘麻將牌山"
-        >
-          {/* 8 落雙層麻將牌墩 */}
-          {Array.from({ length: totalStacks }).map((_, idx) => {
-            const filled = idx < activeStacks;
-            const x = 3 + idx * 10.2;
-            return (
-              <g key={idx} opacity={filled ? 1 : 0.16}>
-                {/* 下層牌身 */}
-                <rect
-                  x={x}
-                  y={16}
-                  width="8.5"
-                  height="11"
-                  rx="1.6"
-                  fill={filled ? '#065f46' : '#292524'}
-                  stroke={filled ? '#34d399' : '#57534e'}
-                  strokeWidth="0.7"
-                />
-                {/* 下層白色牌底邊 */}
-                <rect x={x} y={24.5} width="8.5" height="2.6" rx="0.8" fill={filled ? '#fef3c7' : '#44403c'} />
-                {/* 上層牌身 */}
-                <rect
-                  x={x}
-                  y={7}
-                  width="8.5"
-                  height="10.5"
-                  rx="1.6"
-                  fill={filled ? (isCritical ? '#dc2626' : '#059669') : '#292524'}
-                  stroke={filled ? (isCritical ? '#fca5a5' : '#6ee7b7') : '#57534e'}
-                  strokeWidth="0.8"
-                />
-                {/* 上層白色牌底邊 */}
-                <rect x={x} y={15} width="8.5" height="2.4" rx="0.8" fill={filled ? '#fffbeb' : '#44403c'} />
-              </g>
-            );
-          })}
-        </svg>
-
-        {/* 每次剩餘張數減少時，在牌山右端觸發一張牌被摸走的彈起特效 */}
-        {pulseId > 0 && (
-          <div
-            key={pulseId}
-            className="tile-draw-pop pointer-events-none absolute -top-1 right-0 h-4 w-3 rounded-[2px] border border-amber-200 bg-gradient-to-b from-emerald-400 to-emerald-700 shadow"
-          />
-        )}
-      </div>
-
-      {/* 醒目剩餘張數與進度條 */}
-      <div className="flex min-w-[54px] flex-col leading-none">
+      {/* 上排：大字剩餘可摸張數＋色塊圖例 */}
+      <div className="flex flex-wrap items-center justify-between gap-1.5 leading-none">
         <div className="flex items-baseline gap-1">
-          <span className="text-[10px] font-bold opacity-80">{isCritical ? '海底剩' : '剩餘'}</span>
+          <span className="text-[10px] font-bold opacity-85">{isCritical ? '🔥 海底剩' : '可摸剩'}</span>
           <span
-            key={`num-${pulseId}-${playableRemaining}`}
+            key={`num-${pulseId}-${clampedPlayable}`}
             className={`count-bump-anim inline-block font-black tabular-nums ${numberTone} ${
-              compact ? 'text-base' : 'text-xl sm:text-2xl'
+              compact ? 'text-base' : 'text-xl'
             }`}
           >
-            {playableRemaining}
+            {clampedPlayable}
           </span>
-          <span className="text-[10px] font-bold opacity-80">張</span>
+          <span className="text-[10px] font-bold opacity-85">張</span>
         </div>
-        <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-stone-800">
-          <div style={{ width: `${pct}%` }} className={`h-full transition-all duration-300 ${barTone}`} />
+
+        <div className="flex items-center gap-2 text-[9px] font-bold">
+          <span className="inline-flex items-center gap-1 text-emerald-300">
+            <span className="h-2 w-2 rounded-[2px] bg-emerald-400" />
+            可摸
+          </span>
+          <span className="inline-flex items-center gap-1 text-rose-300">
+            <span className="h-2 w-2 rounded-[2px] border border-amber-300 bg-rose-600" />
+            留底16張
+          </span>
         </div>
+      </div>
+
+      {/* 下排：1:1 真實逐張減少的 40 墩（80 張）牌牆圖示＋抽牌彈飛微動畫 */}
+      <div className="relative w-full">
+        <svg viewBox="0 0 212 54" className="h-auto w-full" aria-label="麻將剩餘牌牆">
+          {renderWallRow(0)}
+          {renderWallRow(1)}
+        </svg>
+
+        {pulseId > 0 && drawnCount > 0 && (
+          <div
+            key={pulseId}
+            style={{ left: `${popLeftPct}%`, top: `${popTopPct}%` }}
+            className="tile-draw-pop pointer-events-none absolute h-3.5 w-2.5 -translate-x-1/2 rounded-[2px] border border-amber-200 bg-gradient-to-b from-emerald-400 to-emerald-700 shadow"
+          />
+        )}
       </div>
     </div>
   );

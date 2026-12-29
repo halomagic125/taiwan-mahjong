@@ -15,20 +15,37 @@ const SOCKET_URL = import.meta.env.VITE_SOCKET_URL || window.location.origin;
 const SESSION_ID_KEY = 'tw_mahjong_session_id';
 const NICKNAME_KEY = 'tw_mahjong_nickname';
 
+function createFreshSessionId(): string {
+  const generated =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `sess_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 12)}`;
+  try {
+    window.sessionStorage.setItem(SESSION_ID_KEY, generated);
+  } catch {
+    // 忽略儲存限制
+  }
+  return generated;
+}
+
 function getOrCreateSessionId(): string {
   try {
     const existing = window.sessionStorage.getItem(SESSION_ID_KEY);
     if (existing && /^[a-zA-Z0-9_-]{8,64}$/.test(existing)) {
       return existing;
     }
-    const generated =
-      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-        ? crypto.randomUUID()
-        : `sess_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 12)}`;
-    window.sessionStorage.setItem(SESSION_ID_KEY, generated);
-    return generated;
+    return createFreshSessionId();
   } catch {
     return `sess_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 12)}`;
+  }
+}
+
+function clearSavedSession(): void {
+  try {
+    window.sessionStorage.removeItem(SESSION_ID_KEY);
+    window.sessionStorage.removeItem(NICKNAME_KEY);
+  } catch {
+    // 忽略儲存限制
   }
 }
 
@@ -63,8 +80,10 @@ export interface UseSocketReturn {
   myPlayer: PlayerInfo | null;
   speakingMap: Record<string, boolean>;
   joinLobby: (nickname: string) => Promise<ActionResult<{ player: PlayerInfo; resumed: boolean }>>;
+  leaveRoom: () => Promise<ActionResult>;
   sitDown: (seat: SeatKey) => Promise<ActionResult>;
   standUp: () => Promise<ActionResult>;
+  leaveTableMidGame: () => Promise<ActionResult>;
   kickFromSeat: (seat: SeatKey) => Promise<ActionResult>;
   addBot: (seat: SeatKey, difficulty: BotDifficulty) => Promise<ActionResult>;
   removeBot: (seat: SeatKey) => Promise<ActionResult>;
@@ -85,7 +104,8 @@ export interface UseSocketReturn {
 }
 
 export function useSocket(): UseSocketReturn {
-  const sessionIdRef = useRef<string>(getOrCreateSessionId());
+  const [sessionId, setSessionId] = useState<string>(() => getOrCreateSessionId());
+  const sessionIdRef = useRef<string>(sessionId);
   const savedNick = useMemo(() => getSavedNickname(), []);
 
   const [socket, setSocket] = useState<Socket | null>(null);
@@ -264,7 +284,24 @@ export function useSocket(): UseSocketReturn {
 
   const sitDown = useCallback((seat: SeatKey) => emitWithAck('seat:sit', { seat }), [emitWithAck]);
   const standUp = useCallback(() => emitWithAck('seat:stand'), [emitWithAck]);
+  const leaveTableMidGame = useCallback(() => emitWithAck('game:leave-table'), [emitWithAck]);
   const kickFromSeat = useCallback((seat: SeatKey) => emitWithAck('seat:kick', { seat }), [emitWithAck]);
+
+  const leaveRoom = useCallback(async (): Promise<ActionResult> => {
+    const res = await emitWithAck('lobby:leave');
+    if (res.ok) {
+      clearSavedSession();
+      const nextSession = createFreshSessionId();
+      sessionIdRef.current = nextSession;
+      setSessionId(nextSession);
+      nicknameRef.current = null;
+      hasJoinedOnceRef.current = false;
+      setJoined(false);
+      setGameState(null);
+      setResumedNotice(null);
+    }
+    return res;
+  }, [emitWithAck]);
   const addBot = useCallback(
     (seat: SeatKey, difficulty: BotDifficulty) => emitWithAck('bot:add', { seat, difficulty }),
     [emitWithAck],
@@ -293,14 +330,14 @@ export function useSocket(): UseSocketReturn {
 
   const myPlayer = useMemo(() => {
     if (!room) return null;
-    return room.players.find((p) => p.id === sessionIdRef.current) ?? null;
-  }, [room]);
+    return room.players.find((p) => p.id === sessionId) ?? null;
+  }, [room, sessionId]);
 
   return {
     socket,
     connected,
     resuming,
-    sessionId: sessionIdRef.current,
+    sessionId,
     savedNickname: savedNick,
     joined,
     resumedNotice,
@@ -311,8 +348,10 @@ export function useSocket(): UseSocketReturn {
     myPlayer,
     speakingMap,
     joinLobby,
+    leaveRoom,
     sitDown,
     standUp,
+    leaveTableMidGame,
     kickFromSeat,
     addBot,
     removeBot,

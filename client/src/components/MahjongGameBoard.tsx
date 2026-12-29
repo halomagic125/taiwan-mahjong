@@ -1,4 +1,4 @@
-import { Bot, Clock, Coins, Flame, Flower2, Lock, MessageCircle, RotateCcw, Send, Volume2, WifiOff } from 'lucide-react';
+import { Bot, Clock, Coins, Flame, Flower2, Lock, LogOut, MessageCircle, RotateCcw, Send, Volume2, WifiOff } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BOT_DIFFICULTY_LABELS,
@@ -35,6 +35,7 @@ interface MahjongGameBoardProps {
   onZimo: () => void;
   onSelfKong: (type: 'angang' | 'jiagang', code: TileCode) => void;
   onNextRound: () => void;
+  onLeaveTable: () => void;
   onReturnToLobby: () => void;
 }
 
@@ -93,6 +94,7 @@ export function MahjongGameBoard({
   onZimo,
   onSelfKong,
   onNextRound,
+  onLeaveTable,
   onReturnToLobby,
 }: MahjongGameBoardProps) {
   const [selectedTileUid, setSelectedTileUid] = useState<string | null>(null);
@@ -542,8 +544,12 @@ export function MahjongGameBoard({
         )}
       </div>
 
-      {/* 3D 麻將牌山視覺動畫與大字剩餘張數 */}
-      <TileWallCounter playableRemaining={gameState.playableRemaining} compact={compact} />
+      {/* 1:1 逐張減少的麻將牌山與最後 16 張紅金流局牆 */}
+      <TileWallCounter
+        playableRemaining={gameState.playableRemaining}
+        wallRemaining={gameState.wallRemaining}
+        compact={compact}
+      />
     </div>
   );
 
@@ -599,9 +605,20 @@ export function MahjongGameBoard({
             </div>
 
             <div className="flex items-center gap-1.5">
-              <span className="hidden max-w-[240px] truncate rounded-full bg-stone-950/60 px-2.5 py-0.5 text-[11px] text-emerald-200 md:inline">
+              <span className="hidden max-w-[220px] truncate rounded-full bg-stone-950/60 px-2.5 py-0.5 text-[11px] text-emerald-200 md:inline">
                 {gameState.lastEvent.text}
               </span>
+              {mySeat !== null && (
+                <button
+                  type="button"
+                  onClick={onLeaveTable}
+                  title="中途離桌（若桌上仍有其他真人將由電腦代打接手）"
+                  className="flex items-center gap-1 rounded-lg border border-rose-500/60 bg-rose-950/75 px-2 py-1 text-[11px] font-bold text-rose-200 transition hover:border-rose-400 hover:bg-rose-900/80 active:scale-95 sm:px-2.5 sm:text-xs"
+                >
+                  <LogOut className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
+                  <span>中途離桌</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={onReturnToLobby}
