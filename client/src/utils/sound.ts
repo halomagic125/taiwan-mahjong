@@ -260,6 +260,26 @@ export function playTingSound(): void {
   });
 }
 
+/** 玩家發送牌桌互動 Emoji 時的輕快彈跳音效 */
+export function playEmojiSound(): void {
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  const now = ctx.currentTime;
+  const osc = ctx.createOscillator();
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(520, now);
+  osc.frequency.exponentialRampToValueAtTime(1040, now + 0.09);
+
+  const gain = ctx.createGain();
+  gain.gain.setValueAtTime(0.14, now);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+  osc.start(now);
+  osc.stop(now + 0.16);
+}
+
 export function playGameEventSound(eventType: GameEventType): void {
   switch (eventType) {
     case 'dice':

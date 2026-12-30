@@ -1,8 +1,10 @@
 import { Crown, DoorOpen, Eye, Headphones, Pencil, Play, Sparkles, Users } from 'lucide-react';
 import { SEAT_ORDER, SEAT_SHORT_LABELS, type RoomId, type RoomSummary } from '../types/lobby';
+import { AvatarPortrait } from './AvatarPortrait';
 
 interface RoomLobbyProps {
   nickname: string;
+  avatarId: string;
   rooms: RoomSummary[];
   connected: boolean;
   joiningRoomId: RoomId | null;
@@ -16,7 +18,7 @@ const FALLBACK_ROOMS: RoomSummary[] = [
     name: '竹林一號房',
     subtitle: '經典牌桌 #1・可入座打牌或旁觀聊天',
     gameStatus: 'waiting',
-    stakes: { id: '30_10', base: 30, tai: 10, label: '30 底 / 10 台' },
+    stakes: { id: '30_10', base: 30, tai: 10, initialChips: 1000, loanAmount: 500, label: '30 底 / 10 台' },
     hostName: null,
     seatedCount: 0,
     humanSeatedCount: 0,
@@ -31,7 +33,7 @@ const FALLBACK_ROOMS: RoomSummary[] = [
     name: '金龍二號房',
     subtitle: '經典牌桌 #2・可入座打牌或旁觀聊天',
     gameStatus: 'waiting',
-    stakes: { id: '30_10', base: 30, tai: 10, label: '30 底 / 10 台' },
+    stakes: { id: '30_10', base: 30, tai: 10, initialChips: 1000, loanAmount: 500, label: '30 底 / 10 台' },
     hostName: null,
     seatedCount: 0,
     humanSeatedCount: 0,
@@ -45,6 +47,7 @@ const FALLBACK_ROOMS: RoomSummary[] = [
 
 export function RoomLobby({
   nickname,
+  avatarId,
   rooms,
   connected,
   joiningRoomId,
@@ -74,17 +77,17 @@ export function RoomLobby({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <div className="flex items-center gap-2 rounded-2xl border border-stone-700/80 bg-stone-900/90 px-3.5 py-2 text-xs">
-                <span className="text-stone-400">目前暱稱</span>
+              <div className="flex items-center gap-2 rounded-2xl border border-stone-700/80 bg-stone-900/90 px-3 py-1.5 text-xs">
+                <AvatarPortrait avatarId={avatarId} nickname={nickname} className="h-7 w-7 ring-1 ring-amber-300/70" />
                 <span className="font-bold text-amber-200">{nickname}</span>
                 <button
                   type="button"
                   onClick={onEditNickname}
-                  title="修改暱稱"
+                  title="更換暱稱與角色頭像"
                   className="inline-flex items-center gap-1 rounded-lg border border-stone-700 bg-stone-800 px-2 py-0.5 text-[11px] font-medium text-stone-300 transition hover:border-amber-400/60 hover:text-amber-200"
                 >
                   <Pencil className="h-3 w-3" />
-                  <span>更換</span>
+                  <span>換造型</span>
                 </button>
               </div>
               <div className="inline-flex items-center gap-1.5 rounded-2xl border border-emerald-500/30 bg-emerald-950/60 px-3 py-2 text-xs font-semibold text-emerald-200">

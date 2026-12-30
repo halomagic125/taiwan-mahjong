@@ -1,5 +1,5 @@
 import { ArrowRight, Bot, Dices, Hand, RotateCcw, Sparkles } from 'lucide-react';
-import { INITIAL_CHIPS, SEAT_LABELS, SEAT_ORDER, SEAT_SHORT_LABELS, type StakesConfig } from '../types/lobby';
+import { SEAT_LABELS, SEAT_ORDER, SEAT_SHORT_LABELS, type StakesConfig } from '../types/lobby';
 import type { SeatDiceState } from '../types/mahjong';
 
 interface SeatDiceStageProps {
@@ -104,7 +104,7 @@ export function SeatDiceStage({
                 <h2 className="text-base font-black text-amber-200 sm:text-xl">搬風抓位・東位擲骰抓東南西北</h2>
               </div>
               <p className="mt-1 text-xs text-emerald-100/80">
-                {stakes.label}・每人起始底金 ${INITIAL_CHIPS.toLocaleString()}・東位擲骰決定起抓位，抓到什麼風就坐哪個位子
+                {stakes.label}・每人起始底金 ${stakes.initialChips.toLocaleString()}・東位擲骰決定起抓位，抓到什麼風就坐哪個位子
               </p>
             </div>
 

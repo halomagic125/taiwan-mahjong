@@ -1,0 +1,9 @@
+{
+  "name": "台灣麻將 16 張",
+  "short_name": "台灣麻將",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0c0a09",
+  "theme_color": "#0c0a09"
+}

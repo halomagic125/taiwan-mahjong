@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import {
+  AdminRoomDetail,
   BOT_DIFFICULTY_LABELS,
   ChatMessage,
   GameStatus,
@@ -200,8 +201,13 @@ export class RoomState {
     socketId: string,
     rawNickname: string,
     rawSessionId?: string,
+    rawAvatarId?: string,
   ): { player: PlayerInfo; resumed: boolean; systemMessage: ChatMessage } {
     const sessionId = this.sanitizeSessionId(rawSessionId);
+    const avatarId =
+      typeof rawAvatarId === 'string' && /^[a-z0-9_-]{2,24}$/.test(rawAvatarId.trim())
+        ? rawAvatarId.trim()
+        : undefined;
     const existing = this.players.get(sessionId);
 
     if (existing) {
@@ -213,6 +219,9 @@ export class RoomState {
       existing.isConnected = true;
       if (this.gameStatus !== 'playing' && rawNickname.trim().length > 0) {
         existing.nickname = this.sanitizeNickname(rawNickname);
+      }
+      if (avatarId) {
+        existing.avatarId = avatarId;
       }
       this.socketToSession.set(socketId, sessionId);
 
@@ -229,8 +238,10 @@ export class RoomState {
       socketId,
       nickname,
       avatarColor,
+      avatarId: avatarId ?? 'hot_1',
       seat: null,
       isConnected: true,
+      isAway: false,
       inVoice: false,
       isMuted: true,
       isHostMuted: false,
@@ -366,15 +377,17 @@ export class RoomState {
       this.seats[prevSeat] = null;
     }
     player.seat = null;
+    player.isAway = false;
     this.recomputeGameStatus();
 
     return { ok: true };
   }
 
-  /** 房長專屬：將指定座位上的人（真人或電腦，含斷線保留座位者）請離座位 */
+  /** 房長或全域管理者：將指定座位上的人（真人或電腦，含斷線保留座位者）請離座位 */
   public kickFromSeat(
     socketId: string,
     targetSeat: SeatKey,
+    isAdminOverride = false,
   ):
     | {
         ok: true;
@@ -385,7 +398,9 @@ export class RoomState {
     | { ok: false; error: string } {
     const requester = this.getPlayerBySocket(socketId);
     if (!requester) return { ok: false, error: '尚未加入大廳' };
-    if (requester.id !== this.hostId) return { ok: false, error: '只有房長可以將人請離座位' };
+    if (!isAdminOverride && requester.id !== this.hostId) {
+      return { ok: false, error: '只有房長或管理者可以將人請離座位' };
+    }
     if (this.gameStatus === 'playing') return { ok: false, error: '牌局進行中無法請離座位，請先返回大廳' };
     if (!SEAT_ORDER.includes(targetSeat)) return { ok: false, error: '無效的座位方位' };
 
@@ -418,7 +433,7 @@ export class RoomState {
     return {
       ok: true,
       kickedSocketId: occupant.isBot ? null : occupant.socketId,
-      hostNickname: requester.nickname,
+      hostNickname: isAdminOverride && requester.id !== this.hostId ? `管理者 ${requester.nickname}` : requester.nickname,
       seatLabel,
     };
   }
@@ -693,6 +708,35 @@ export class RoomState {
     return p?.isBot ? p : null;
   }
 
+  /** 取得指定座位是否由系統自動代打（原生電腦玩家，或真人開啟「暫離代打」） */
+  public getAutoPlaySeat(seat: SeatKey): { player: PlayerInfo; difficulty: BotDifficulty } | null {
+    const sid = this.seats[seat];
+    if (!sid) return null;
+    const p = this.players.get(sid);
+    if (!p) return null;
+    if (p.isBot) {
+      return { player: p, difficulty: p.botDifficulty ?? 'medium' };
+    }
+    if (p.isAway) {
+      return { player: p, difficulty: 'medium' };
+    }
+    return null;
+  }
+
+  /** 玩家切換「暫離（電腦代打）」模式 */
+  public toggleAway(
+    socketId: string,
+    away?: boolean,
+  ): { ok: true; isAway: boolean; seat: SeatKey; player: PlayerInfo } | { ok: false; error: string } {
+    const player = this.getPlayerBySocket(socketId);
+    if (!player) return { ok: false, error: '尚未加入房間' };
+    if (this.gameStatus !== 'playing') return { ok: false, error: '牌局進行中才可使用暫離代打' };
+    if (!player.seat) return { ok: false, error: '僅在牌桌上的玩家可以使用暫離代打' };
+    const next = typeof away === 'boolean' ? away : !Boolean(player.isAway);
+    player.isAway = next;
+    return { ok: true, isAway: next, seat: player.seat, player };
+  }
+
   public startGame(socketId: string): { ok: true } | { ok: false; error: string } {
     const player = this.getPlayerBySocket(socketId);
     if (!player) return { ok: false, error: '尚未加入大廳' };
@@ -702,10 +746,14 @@ export class RoomState {
     if (seatedCount < 4) return { ok: false, error: '需坐滿 4 位玩家才能開始遊戲' };
     if (this.gameStatus === 'playing') return { ok: false, error: '遊戲已經開始' };
 
-    // 取消任何等待中座位的逾時計時器
+    // 取消任何等待中座位的逾時計時器並重設暫離狀態
     for (const key of SEAT_ORDER) {
       const sid = this.seats[key];
-      if (sid) this.clearGraceTimer(sid);
+      if (sid) {
+        this.clearGraceTimer(sid);
+        const seated = this.players.get(sid);
+        if (seated) seated.isAway = false;
+      }
     }
 
     this.gameStatus = 'playing';
@@ -726,6 +774,9 @@ export class RoomState {
     this.gameStatus = 'waiting';
     this.startedBy = undefined;
     this.startedAt = undefined;
+    for (const p of this.players.values()) {
+      p.isAway = false;
+    }
     this.recomputeGameStatus();
 
     // 若返回大廳時仍有斷線中的真人玩家，啟動 20 秒寬限清理
@@ -786,11 +837,12 @@ export class RoomState {
     return SEAT_ORDER.map((s) => this.getBotAtSeat(s)).filter((b): b is PlayerInfo => b !== null);
   }
 
-  /** 房長專屬：將「非牌桌上（旁觀聊天者）」的麥克風強制靜音或解除靜音 */
+  /** 房長或全域管理者：將「非牌桌上（旁觀聊天者）」的麥克風強制靜音或解除靜音 */
   public setSpectatorHostMute(
     requesterSocketId: string,
     targetPlayerId: string,
     muted: boolean,
+    isAdminOverride = false,
   ):
     | {
         ok: true;
@@ -802,7 +854,9 @@ export class RoomState {
     | { ok: false; error: string } {
     const requester = this.getPlayerBySocket(requesterSocketId);
     if (!requester) return { ok: false, error: '尚未加入房間' };
-    if (requester.id !== this.hostId) return { ok: false, error: '只有房長可以管理非牌桌成員的麥克風' };
+    if (!isAdminOverride && requester.id !== this.hostId) {
+      return { ok: false, error: '只有房長或管理者可以管理非牌桌成員的麥克風' };
+    }
 
     const target = this.players.get(targetPlayerId);
     if (!target || target.isBot || !target.isConnected) {
@@ -826,7 +880,235 @@ export class RoomState {
       targetSocketId: target.socketId,
       targetPlayerId: target.id,
       muted,
-      hostNickname: requester.nickname,
+      hostNickname: isAdminOverride && requester.id !== this.hostId ? `管理者 ${requester.nickname}` : requester.nickname,
+    };
+  }
+
+  // ===== 全域管理者專屬：可跨房管理任何房間、座位、成員與牌局 =====
+
+  public adminKickFromSeat(
+    targetSeat: SeatKey,
+  ):
+    | { ok: true; kickedSocketId: string | null; seatLabel: string }
+    | { ok: false; error: string } {
+    if (!SEAT_ORDER.includes(targetSeat)) return { ok: false, error: '無效的座位方位' };
+    if (this.gameStatus === 'playing') {
+      return { ok: false, error: '該房正在牌局中，請先點「強制結束牌局」或「移出房間」' };
+    }
+    const occupantId = this.seats[targetSeat];
+    if (!occupantId) return { ok: false, error: '該座位目前是空的' };
+
+    const occupant = this.players.get(occupantId);
+    this.seats[targetSeat] = null;
+    const seatLabel = SEAT_LABELS[targetSeat];
+
+    if (occupant) {
+      if (occupant.isBot) {
+        this.players.delete(occupantId);
+      } else if (!occupant.isConnected) {
+        this.clearGraceTimer(occupantId);
+        this.players.delete(occupantId);
+      } else {
+        occupant.seat = null;
+      }
+    }
+
+    this.recomputeGameStatus();
+    return {
+      ok: true,
+      kickedSocketId: occupant && !occupant.isBot ? occupant.socketId : null,
+      seatLabel,
+    };
+  }
+
+  public adminKickPlayer(
+    targetPlayerId: string,
+  ):
+    | {
+        ok: true;
+        targetSocketId: string | null;
+        nickname: string;
+        wasInVoice: boolean;
+        endedGame: boolean;
+        systemMessage: ChatMessage | null;
+      }
+    | { ok: false; error: string } {
+    const player = this.players.get(targetPlayerId);
+    if (!player) return { ok: false, error: '找不到該名成員' };
+
+    const targetSocketId = player.socketId;
+    const wasInVoice = player.inVoice;
+    const prevSeat = player.seat;
+    const wasHost = this.hostId === player.id;
+    let endedGame = false;
+
+    this.clearGraceTimer(player.id);
+    if (targetSocketId) {
+      this.socketToSession.delete(targetSocketId);
+    }
+
+    if (prevSeat && this.seats[prevSeat] === player.id) {
+      if (this.gameStatus === 'playing') {
+        const otherHumanSeated = SEAT_ORDER.some((s) => {
+          if (s === prevSeat) return false;
+          const sid = this.seats[s];
+          if (!sid) return false;
+          const p = this.players.get(sid);
+          return Boolean(p && !p.isBot);
+        });
+
+        if (otherHumanSeated) {
+          const subBotId = `bot_${prevSeat}_${crypto.randomUUID().slice(0, 8)}`;
+          const subBot: PlayerInfo = {
+            id: subBotId,
+            socketId: null,
+            nickname: `代打_${player.nickname}`.slice(0, 16),
+            avatarColor: BOT_COLORS.medium,
+            seat: prevSeat,
+            isConnected: true,
+            isBot: true,
+            botDifficulty: 'medium',
+            inVoice: false,
+            isMuted: true,
+            isHostMuted: false,
+            isSpeaking: false,
+            hasMic: false,
+            joinedAt: Date.now(),
+          };
+          this.players.set(subBotId, subBot);
+          this.seats[prevSeat] = subBotId;
+        } else {
+          this.seats[prevSeat] = null;
+          this.gameStatus = 'waiting';
+          this.startedBy = undefined;
+          this.startedAt = undefined;
+          endedGame = true;
+        }
+      } else {
+        this.seats[prevSeat] = null;
+      }
+    }
+
+    this.players.delete(player.id);
+    if (wasHost) {
+      this.hostId = null;
+    }
+    this.ensureHost();
+    this.recomputeGameStatus();
+
+    const systemMessage = !player.isBot
+      ? this.addSystemMessage(`${player.nickname} 已被管理者請出「${this.roomName}」`)
+      : null;
+
+    return {
+      ok: true,
+      targetSocketId,
+      nickname: player.nickname,
+      wasInVoice,
+      endedGame,
+      systemMessage,
+    };
+  }
+
+  public adminSetMute(
+    targetPlayerId: string,
+    muted: boolean,
+  ):
+    | { ok: true; targetSocketId: string | null; targetPlayerId: string; muted: boolean }
+    | { ok: false; error: string } {
+    const target = this.players.get(targetPlayerId);
+    if (!target || target.isBot || !target.isConnected) {
+      return { ok: false, error: '找不到該名在線真人成員' };
+    }
+    target.isHostMuted = muted;
+    if (muted) {
+      target.isMuted = true;
+      target.isSpeaking = false;
+    }
+    return {
+      ok: true,
+      targetSocketId: target.socketId,
+      targetPlayerId: target.id,
+      muted,
+    };
+  }
+
+  public adminTransferHost(targetPlayerId: string): { ok: true; newHostName: string } | { ok: false; error: string } {
+    const target = this.players.get(targetPlayerId);
+    if (!target || target.isBot || !target.isConnected) {
+      return { ok: false, error: '只能將房長指派給在線的真人玩家' };
+    }
+    this.hostId = target.id;
+    return { ok: true, newHostName: target.nickname };
+  }
+
+  public adminSetStakes(presetId: StakesPresetId): { ok: true } | { ok: false; error: string } {
+    if (this.gameStatus === 'playing') {
+      return { ok: false, error: '牌局進行中無法修改底與台' };
+    }
+    const next = STAKES_PRESETS[presetId];
+    if (!next) return { ok: false, error: '無效的底台設定' };
+    this.stakes = next;
+    return { ok: true };
+  }
+
+  public adminForceEndGame(
+    onGraceExpired: (systemMessage: ChatMessage) => void,
+  ): { ok: true } | { ok: false; error: string } {
+    if (this.gameStatus !== 'playing') {
+      return { ok: false, error: '此房間目前沒有進行中的牌局' };
+    }
+    this.gameStatus = 'waiting';
+    this.startedBy = undefined;
+    this.startedAt = undefined;
+    this.recomputeGameStatus();
+
+    for (const p of this.players.values()) {
+      if (!p.isBot && !p.isConnected) {
+        this.scheduleGraceRemoval(p.id, p.seat ? LOBBY_SEATED_GRACE_MS : SPECTATOR_GRACE_MS, onGraceExpired);
+      }
+    }
+    return { ok: true };
+  }
+
+  /** 全域管理者：一鍵清空並重設整間房（結束牌局、清出所有人與電腦、重設底台與訊息） */
+  public adminResetRoom(): { kickedSocketIds: string[] } {
+    const kickedSocketIds: string[] = [];
+    for (const p of this.players.values()) {
+      this.clearGraceTimer(p.id);
+      if (!p.isBot && p.socketId) {
+        kickedSocketIds.push(p.socketId);
+      }
+    }
+    this.players.clear();
+    this.socketToSession.clear();
+    this.seats = { east: null, south: null, west: null, north: null };
+    this.hostId = null;
+    this.gameStatus = 'waiting';
+    this.stakes = STAKES_PRESETS['30_10'];
+    this.startedBy = undefined;
+    this.startedAt = undefined;
+    this.messages = [];
+    return { kickedSocketIds };
+  }
+
+  public getAdminDetail(): AdminRoomDetail {
+    const snapshot = this.getSnapshot();
+    const onlineCount = snapshot.players.filter((p) => !p.isBot && p.isConnected).length;
+    const botCount = snapshot.players.filter((p) => p.isBot).length;
+    const voiceCount = snapshot.players.filter((p) => p.inVoice && p.isConnected).length;
+    return {
+      roomId: this.roomId,
+      roomName: this.roomName,
+      subtitle: this.roomSubtitle,
+      gameStatus: this.gameStatus,
+      stakes: this.stakes,
+      hostId: this.hostId,
+      seats: snapshot.seats,
+      spectators: snapshot.spectators,
+      onlineCount,
+      botCount,
+      voiceCount,
     };
   }
 
@@ -843,7 +1125,7 @@ export class RoomState {
       .filter((p) => p.id !== player.id && p.inVoice && p.isConnected && p.socketId)
       .map((p) => p.socketId as string);
 
-    const forcedMuted = Boolean(player.isHostMuted && player.seat === null);
+    const forcedMuted = Boolean(player.isHostMuted);
     player.inVoice = true;
     player.hasMic = hasMic;
     player.isMuted = forcedMuted ? true : hasMic ? isMuted : true;
@@ -864,8 +1146,8 @@ export class RoomState {
   public setVoiceMute(socketId: string, isMuted: boolean): boolean {
     const player = this.getPlayerBySocket(socketId);
     if (!player || !player.inVoice) return false;
-    // 若非牌桌成員被房長強制靜音，禁止自行解除靜音
-    if (player.isHostMuted && player.seat === null && !isMuted) {
+    // 若被房長或管理者強制靜音，禁止自行解除靜音
+    if (player.isHostMuted && !isMuted) {
       player.isMuted = true;
       player.isSpeaking = false;
       return true;
@@ -880,7 +1162,7 @@ export class RoomState {
   public setVoiceSpeaking(socketId: string, isSpeaking: boolean): { playerId: string; isSpeaking: boolean } | null {
     const player = this.getPlayerBySocket(socketId);
     if (!player || !player.inVoice) return null;
-    const blocked = player.isMuted || (player.isHostMuted && player.seat === null);
+    const blocked = player.isMuted || Boolean(player.isHostMuted);
     const next = blocked ? false : Boolean(isSpeaking);
     if (player.isSpeaking === next) return null;
     player.isSpeaking = next;

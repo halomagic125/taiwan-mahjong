@@ -6,6 +6,7 @@ import {
   SEAT_SHORT_LABELS,
   STAKES_PRESETS,
   type ActionResult,
+  type LoanRequest,
   type PlayerInfo,
   type SeatKey,
   type StakesConfig,
@@ -160,6 +161,8 @@ export interface ClientGameState {
   claimPrompt: ClientClaimPrompt | null;
   claimDeadlineAt: number | null;
   result: RoundResult | null;
+  bankruptSeats: SeatKey[];
+  pendingLoans: LoanRequest[];
 }
 
 interface ActiveClaimWindow {
@@ -236,6 +239,7 @@ export class MahjongEngine {
   private autoTingTimer: NodeJS.Timeout | null = null;
   private lastDrawWasKongSupplement = false;
   private result: RoundResult | null = null;
+  private pendingLoans: LoanRequest[] = [];
   private callbacks: MahjongEngineCallbacks;
 
   constructor(callbacks: MahjongEngineCallbacks) {
@@ -267,6 +271,137 @@ export class MahjongEngine {
 
   public isMatchComplete(): boolean {
     return this.matchComplete;
+  }
+
+  public getBankruptSeats(): SeatKey[] {
+    return SEAT_ORDER.filter((seat) => (this.chips[seat] ?? 0) <= 0);
+  }
+
+  public refillSeatChipsForBotTakeover(seat: SeatKey): void {
+    if ((this.chips[seat] ?? 0) <= 0) {
+      this.chips[seat] = this.stakes.initialChips;
+      if (this.result) {
+        this.result = {
+          ...this.result,
+          chipsAfter: { ...this.chips },
+        };
+      }
+    }
+    this.pendingLoans = this.pendingLoans.filter((r) => r.borrowerSeat !== seat && r.lenderSeat !== seat);
+    this.callbacks.onStateChange();
+  }
+
+  /**
+   * 破產（籌碼 <= 0）玩家向其他在座牌友請求借款以繼續遊戲
+   * - 若對象為電腦且籌碼充足，系統立即爽快同意借款
+   * - 若對象為真人，新增一筆待確認的借款請求給對方同意／婉拒
+   */
+  public requestLoan(
+    borrowerSeat: SeatKey,
+    borrower: PlayerInfo,
+    lenderSeat: SeatKey,
+    lender: PlayerInfo,
+    customAmount?: number,
+  ):
+    | { ok: true; autoApproved: boolean; amount: number; request?: LoanRequest }
+    | { ok: false; error: string } {
+    if (this.phase !== 'finished') {
+      return { ok: false, error: '目前不在局間結算階段，無法發起借款' };
+    }
+    if (borrowerSeat === lenderSeat) {
+      return { ok: false, error: '不能向自己借錢' };
+    }
+    if ((this.chips[borrowerSeat] ?? 0) > 0) {
+      return { ok: false, error: '您的籌碼尚未歸零，不需要借款' };
+    }
+
+    const lenderChips = this.chips[lenderSeat] ?? 0;
+    const minKeep = Math.max(this.stakes.base, 1);
+    const maxLendable = lenderChips - minKeep;
+    if (maxLendable <= 0) {
+      return { ok: false, error: `${lender.nickname} 的籌碼不足，無法借錢` };
+    }
+
+    const desired =
+      typeof customAmount === 'number' && Number.isFinite(customAmount) && customAmount > 0
+        ? Math.floor(customAmount)
+        : this.stakes.loanAmount;
+    const amount = Math.min(desired, maxLendable);
+    if (amount <= 0) {
+      return { ok: false, error: '可借金額不足' };
+    }
+
+    // 對象若是電腦且籌碼夠：直接自動答應借款！
+    if (lender.isBot) {
+      this.chips[lenderSeat] -= amount;
+      this.chips[borrowerSeat] += amount;
+      if (this.result) {
+        this.result = {
+          ...this.result,
+          chipsAfter: { ...this.chips },
+        };
+      }
+      this.pendingLoans = this.pendingLoans.filter((r) => r.borrowerSeat !== borrowerSeat);
+      this.callbacks.onStateChange();
+      return { ok: true, autoApproved: true, amount };
+    }
+
+    // 避免同一組借貸重複洗版
+    const duplicate = this.pendingLoans.find(
+      (r) => r.borrowerSeat === borrowerSeat && r.lenderSeat === lenderSeat,
+    );
+    if (duplicate) {
+      return { ok: false, error: `已經向 ${lender.nickname} 送出借款請求，請等待對方回應` };
+    }
+
+    const req: LoanRequest = {
+      id: crypto.randomUUID(),
+      borrowerSeat,
+      borrowerId: borrower.id,
+      borrowerName: borrower.nickname,
+      lenderSeat,
+      lenderId: lender.id,
+      lenderName: lender.nickname,
+      amount,
+      createdAt: Date.now(),
+    };
+    this.pendingLoans.push(req);
+    this.callbacks.onStateChange();
+    return { ok: true, autoApproved: false, amount, request: req };
+  }
+
+  public respondLoan(
+    lenderSeat: SeatKey,
+    requestId: string,
+    accept: boolean,
+  ): { ok: true; accepted: boolean; request: LoanRequest } | { ok: false; error: string } {
+    const idx = this.pendingLoans.findIndex((r) => r.id === requestId && r.lenderSeat === lenderSeat);
+    if (idx === -1) {
+      return { ok: false, error: '找不到這筆借款請求（可能已取消或處理完畢）' };
+    }
+    const [req] = this.pendingLoans.splice(idx, 1);
+
+    if (accept) {
+      const lenderChips = this.chips[lenderSeat] ?? 0;
+      if (lenderChips <= req.amount) {
+        this.callbacks.onStateChange();
+        return { ok: false, error: '您的籌碼已不足以借出這筆金額' };
+      }
+      this.chips[lenderSeat] -= req.amount;
+      this.chips[req.borrowerSeat] += req.amount;
+      if (this.result) {
+        this.result = {
+          ...this.result,
+          chipsAfter: { ...this.chips },
+        };
+      }
+      if (this.chips[req.borrowerSeat] > 0) {
+        this.pendingLoans = this.pendingLoans.filter((r) => r.borrowerSeat !== req.borrowerSeat);
+      }
+    }
+
+    this.callbacks.onStateChange();
+    return { ok: true, accepted: accept, request: req };
   }
 
   private getCurrentWindCircle(): SeatKey {
@@ -326,14 +461,16 @@ export class MahjongEngine {
     this.dealerSeat = 'east';
     this.streak = 0;
     this.matchComplete = false;
+    const startChips = stakes.initialChips || INITIAL_CHIPS;
     this.chips = {
-      east: INITIAL_CHIPS,
-      south: INITIAL_CHIPS,
-      west: INITIAL_CHIPS,
-      north: INITIAL_CHIPS,
+      east: startChips,
+      south: startChips,
+      west: startChips,
+      north: startChips,
     };
     this.claimWindow = null;
     this.result = null;
+    this.pendingLoans = [];
     this.lastDiscard = null;
     this.hands = { east: [], south: [], west: [], north: [] };
     this.drawnTileUid = { east: null, south: null, west: null, north: null };
@@ -515,6 +652,7 @@ export class MahjongEngine {
     this.claimWindow = null;
     this.lastDrawWasKongSupplement = false;
     this.result = null;
+    this.pendingLoans = [];
     this.lastDiscard = null;
 
     if (resetMatch || this.roundNumber === 0) {
@@ -1527,6 +1665,8 @@ export class MahjongEngine {
       claimPrompt,
       claimDeadlineAt: this.claimWindow?.deadlineAt ?? null,
       result: this.result,
+      bankruptSeats: this.getBankruptSeats(),
+      pendingLoans: [...this.pendingLoans],
     };
   }
 }

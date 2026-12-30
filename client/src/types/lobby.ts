@@ -55,16 +55,25 @@ export interface StakesConfig {
   id: StakesPresetId;
   base: number;
   tai: number;
+  initialChips: number;
+  loanAmount: number;
   label: string;
 }
 
 export const STAKES_PRESETS: Record<StakesPresetId, StakesConfig> = {
-  '30_10': { id: '30_10', base: 30, tai: 10, label: '30 底 / 10 台' },
-  '300_100': { id: '300_100', base: 300, tai: 100, label: '300 底 / 100 台' },
-  '3000_1000': { id: '3000_1000', base: 3000, tai: 1000, label: '3000 底 / 1000 台' },
+  '30_10': { id: '30_10', base: 30, tai: 10, initialChips: 1000, loanAmount: 500, label: '30 底 / 10 台' },
+  '300_100': { id: '300_100', base: 300, tai: 100, initialChips: 10000, loanAmount: 5000, label: '300 底 / 100 台' },
+  '3000_1000': {
+    id: '3000_1000',
+    base: 3000,
+    tai: 1000,
+    initialChips: 100000,
+    loanAmount: 50000,
+    label: '3000 底 / 1000 台',
+  },
 };
 
-export const INITIAL_CHIPS = 5000;
+export const INITIAL_CHIPS = 1000;
 
 export interface PlayerInfo {
   /** 跨重新整理保留的 sessionId（電腦為 bot_...） */
@@ -72,8 +81,11 @@ export interface PlayerInfo {
   socketId: string | null;
   nickname: string;
   avatarColor: string;
+  avatarId?: string;
   seat: SeatKey | null;
   isConnected: boolean;
+  /** 玩家按「暫離」由電腦暫時代打中 */
+  isAway?: boolean;
   isBot?: boolean;
   botDifficulty?: BotDifficulty;
   inVoice: boolean;
@@ -83,6 +95,28 @@ export interface PlayerInfo {
   isSpeaking: boolean;
   hasMic: boolean;
   joinedAt: number;
+}
+
+export interface LoanRequest {
+  id: string;
+  borrowerSeat: SeatKey;
+  borrowerId: string;
+  borrowerName: string;
+  lenderSeat: SeatKey;
+  lenderId: string;
+  lenderName: string;
+  amount: number;
+  createdAt: number;
+}
+
+export interface TableEmojiEvent {
+  id: string;
+  senderId: string;
+  senderName: string;
+  seat: SeatKey | null;
+  emoji: string;
+  label: string;
+  timestamp: number;
 }
 
 export interface ChatMessage {
@@ -117,6 +151,20 @@ export interface RoomSnapshot {
   messages: ChatMessage[];
   startedBy?: string;
   startedAt?: number;
+}
+
+export interface AdminRoomDetail {
+  roomId: RoomId;
+  roomName: string;
+  subtitle: string;
+  gameStatus: GameStatus;
+  stakes: StakesConfig;
+  hostId: string | null;
+  seats: Record<SeatKey, PlayerInfo | null>;
+  spectators: PlayerInfo[];
+  onlineCount: number;
+  botCount: number;
+  voiceCount: number;
 }
 
 export interface ActionResult<T = undefined> {

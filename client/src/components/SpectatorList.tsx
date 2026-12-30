@@ -6,6 +6,7 @@ interface SpectatorListProps {
   hostId: string | null;
   myPlayerId: string | null;
   speakingMap: Record<string, boolean>;
+  isAdmin?: boolean;
   compact?: boolean;
   onHostMute?: (targetPlayerId: string, muted: boolean) => void;
 }
@@ -15,10 +16,11 @@ export function SpectatorList({
   hostId,
   myPlayerId,
   speakingMap,
+  isAdmin = false,
   compact = false,
   onHostMute,
 }: SpectatorListProps) {
-  const amIHost = Boolean(hostId && myPlayerId && hostId === myPlayerId);
+  const canManageSpectators = Boolean(isAdmin || (hostId && myPlayerId && hostId === myPlayerId));
 
   return (
     <div
@@ -30,9 +32,9 @@ export function SpectatorList({
         <div className="flex items-center gap-1.5 text-[11px] font-semibold text-stone-300 sm:text-xs">
           <Eye className="h-3.5 w-3.5 text-amber-300 sm:h-4 sm:w-4" />
           <span>旁觀／聊天（{spectators.length} 人）</span>
-          {amIHost && spectators.some((s) => s.id !== myPlayerId) && (
+          {canManageSpectators && spectators.some((s) => s.id !== myPlayerId) && (
             <span className="hidden rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-300 sm:inline">
-              房長可靜音非牌桌麥克風
+              {isAdmin ? '管理者／房長可靜音非牌桌麥克風' : '房長可靜音非牌桌麥克風'}
             </span>
           )}
         </div>
@@ -45,7 +47,7 @@ export function SpectatorList({
               const isMe = spec.id === myPlayerId;
               const isHostMuted = Boolean(spec.isHostMuted);
               const isSpeaking = !isHostMuted && Boolean(speakingMap[spec.id]);
-              const canHostToggleMute = amIHost && !isMe && Boolean(onHostMute);
+              const canHostToggleMute = canManageSpectators && !isMe && Boolean(onHostMute);
 
               return (
                 <span

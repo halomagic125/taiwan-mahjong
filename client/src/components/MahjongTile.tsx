@@ -19,14 +19,14 @@ const CN_RANK = ['', '一', '二', '三', '四', '五', '六', '七', '八', '�
 
 function getSizeClasses(size: 'xs' | 'sm' | 'hand'): string {
   if (size === 'xs') {
-    // 手機版縮小他家打出的牌河與副露（清楚辨識即可），把空間讓給自己手牌；桌機維持大尺寸
-    return 'mj-tile-xs h-[26px] w-[19px] rounded-[3px] text-[9px] border-b min-[390px]:h-[28px] min-[390px]:w-[20px] sm:h-10 sm:w-[30px] sm:rounded sm:text-xs sm:border-b-2 lg:h-11 lg:w-[33px]';
+    // 手機版縮小他家打出的牌河與副露，桌機版精準比例讓四家牌河與 4 組副露一屏全可見
+    return 'mj-tile-xs h-[26px] w-[19px] rounded-[3px] text-[9px] border-b min-[390px]:h-[28px] min-[390px]:w-[20px] sm:h-9 sm:w-[27px] sm:rounded sm:text-[11px] sm:border-b-2 lg:h-10 lg:w-[30px]';
   }
   if (size === 'sm') {
     return 'mj-tile-sm h-11 w-8 rounded-md text-xs border-b-[3px] sm:h-14 sm:w-10 sm:text-sm';
   }
-  // 手機版大幅放大自己手牌（保證最多兩排完整呈現、加粗高對比更好看點），桌機維持大牌面
-  return 'mj-tile-hand h-[58px] w-[35px] rounded-md text-[15px] border-b-[4px] min-[375px]:h-[62px] min-[375px]:w-[37px] min-[375px]:text-[16px] min-[390px]:h-[66px] min-[390px]:w-[39px] min-[390px]:text-[17px] min-[412px]:h-[70px] min-[412px]:w-[41px] min-[412px]:text-[18px] min-[430px]:h-[72px] min-[430px]:w-[43px] min-[430px]:text-[19px] sm:h-[78px] sm:w-[54px] sm:rounded-lg sm:text-lg sm:border-b-4 lg:h-[84px] lg:w-[58px] lg:text-xl';
+  // 自己手牌：桌機大而清晰且不擠壓上方四方牌河；手機透過 hand-cq 精算永不突出
+  return 'mj-tile-hand h-[58px] w-[35px] rounded-md text-[15px] border-b-[4px] min-[375px]:h-[62px] min-[375px]:w-[37px] min-[375px]:text-[16px] min-[390px]:h-[66px] min-[390px]:w-[39px] min-[390px]:text-[17px] min-[412px]:h-[70px] min-[412px]:w-[41px] min-[412px]:text-[18px] min-[430px]:h-[72px] min-[430px]:w-[43px] min-[430px]:text-[19px] sm:h-[70px] sm:w-[49px] sm:rounded-lg sm:text-base sm:border-b-4 lg:h-[76px] lg:w-[53px] lg:text-lg';
 }
 
 export function MahjongTile({

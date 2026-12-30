@@ -1,4 +1,4 @@
-import type { SeatKey, StakesConfig } from './lobby';
+import type { LoanRequest, SeatKey, StakesConfig } from './lobby';
 
 export type TileSuit = 'wan' | 'tong' | 'tiao' | 'wind' | 'dragon' | 'flower';
 
@@ -185,6 +185,10 @@ export interface ClientGameState {
   claimPrompt: ClientClaimPrompt | null;
   claimDeadlineAt: number | null;
   result: RoundResult | null;
+  /** 籌碼 <= 0 破產的座位，需借款或離桌才能進入下一局 */
+  bankruptSeats: SeatKey[];
+  /** 等待回應中的借款請求 */
+  pendingLoans: LoanRequest[];
 }
 
 const CODE_LABEL_MAP: Record<TileCode, string> = {

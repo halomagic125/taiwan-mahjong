@@ -7,6 +7,7 @@ import {
   type PlayerInfo,
   type SeatKey,
 } from '../types/lobby';
+import { AvatarPortrait } from './AvatarPortrait';
 
 interface SeatCardProps {
   seatKey: SeatKey;
@@ -148,7 +149,6 @@ export function SeatCard({
     );
   }
 
-  const avatarInitial = Array.from(player.nickname)[0] ?? '雀';
   const isBot = Boolean(player.isBot);
   const diff = player.botDifficulty ?? 'medium';
 
@@ -168,14 +168,13 @@ export function SeatCard({
             <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-amber-400/75 bg-amber-500/20 text-xs font-black text-amber-300">
               {shortWind}
             </span>
-            <div
-              style={{ backgroundColor: player.avatarColor }}
-              className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[10px] font-black text-white ${
-                isSpeaking ? 'speaking-glow ring-2 ring-emerald-400' : ''
-              }`}
-            >
-              {isBot ? <Bot className="h-3.5 w-3.5" /> : avatarInitial}
-            </div>
+            <AvatarPortrait
+              avatarId={player.avatarId}
+              nickname={player.nickname}
+              avatarColor={player.avatarColor}
+              isBot={isBot}
+              className={`h-7 w-7 ${isSpeaking ? 'speaking-glow ring-2 ring-emerald-400' : ''}`}
+            />
             <div className="min-w-0">
               <div className="flex items-center gap-1 text-[11px] font-bold text-stone-100">
                 {isHostPlayer && <Crown className="h-3 w-3 shrink-0 text-amber-400" />}
@@ -273,18 +272,19 @@ export function SeatCard({
 
       {/* 頭像 */}
       <div className="relative my-0.5">
-        <div
-          style={{ backgroundColor: player.avatarColor }}
-          className={`flex h-12 w-12 items-center justify-center rounded-full text-lg font-black text-white shadow-md transition-all sm:h-14 sm:w-14 sm:text-xl ${
+        <AvatarPortrait
+          avatarId={player.avatarId}
+          nickname={player.nickname}
+          avatarColor={player.avatarColor}
+          isBot={isBot}
+          className={`h-12 w-12 transition-all sm:h-14 sm:w-14 ${
             isSpeaking
               ? 'speaking-glow ring-4 ring-emerald-400'
               : isMe
                 ? 'ring-2 ring-amber-300/80'
                 : 'ring-2 ring-white/20'
           }`}
-        >
-          {isBot ? <Bot className="h-6 w-6 sm:h-7 sm:w-7" /> : avatarInitial}
-        </div>
+        />
         {isSpeaking && (
           <span className="absolute -bottom-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full bg-emerald-500 text-stone-950 shadow">
             <Volume2 className="h-3 w-3" />

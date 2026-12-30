@@ -2,6 +2,7 @@ import { CloudLightning, Crown, Flame, Sparkles, Zap } from 'lucide-react';
 import { useMemo } from 'react';
 import { SEAT_LABELS, SEAT_ORDER, type PlayerInfo, type SeatKey } from '../types/lobby';
 import type { ClientGameState } from '../types/mahjong';
+import { AvatarPortrait } from './AvatarPortrait';
 import { MahjongTile } from './MahjongTile';
 
 interface WinDramaticOverlayProps {
@@ -19,14 +20,18 @@ const GUNNER_ANGUISH_LINES = [
 ];
 
 const ZIMO_PARTICLES = [
-  { left: '8%', delay: '0ms', icon: '✨' },
-  { left: '18%', delay: '220ms', icon: '💰' },
-  { left: '30%', delay: '110ms', icon: '🌟' },
-  { left: '44%', delay: '340ms', icon: '🔥' },
-  { left: '58%', delay: '80ms', icon: '💰' },
-  { left: '72%', delay: '260ms', icon: '✨' },
-  { left: '84%', delay: '150ms', icon: '🎉' },
-  { left: '92%', delay: '380ms', icon: '🌟' },
+  { left: '5%', delay: '0ms', icon: '✨' },
+  { left: '12%', delay: '180ms', icon: '💰' },
+  { left: '20%', delay: '90ms', icon: '🎆' },
+  { left: '28%', delay: '320ms', icon: '🌟' },
+  { left: '36%', delay: '60ms', icon: '🔥' },
+  { left: '44%', delay: '240ms', icon: '🀄' },
+  { left: '52%', delay: '140ms', icon: '💰' },
+  { left: '60%', delay: '360ms', icon: '🎉' },
+  { left: '68%', delay: '100ms', icon: '✨' },
+  { left: '76%', delay: '280ms', icon: '🎆' },
+  { left: '84%', delay: '160ms', icon: '🌟' },
+  { left: '92%', delay: '390ms', icon: '💰' },
 ];
 
 export function WinDramaticOverlay({ gameState, seatPlayers, onSkip }: WinDramaticOverlayProps) {
@@ -65,19 +70,27 @@ export function WinDramaticOverlay({ gameState, seatPlayers, onSkip }: WinDramat
       className="fixed inset-0 z-50 flex items-center justify-center overflow-hidden bg-stone-950/88 p-3 backdrop-blur-md"
     >
       {/* 背景衝擊波與自摸專屬旋轉金光 */}
-      {isZimo && (
-        <div className="zimo-sunburst pointer-events-none absolute h-[140vmax] w-[140vmax] opacity-80" />
-      )}
       <div
-        className={`shockwave-ring pointer-events-none absolute h-64 w-64 rounded-full border-8 ${
-          isZimo ? 'border-yellow-300 shadow-[0_0_90px_#facc15]' : 'border-rose-500 shadow-[0_0_80px_#f43f5e]'
+        className={`zimo-sunburst pointer-events-none absolute h-[155vmax] w-[155vmax] ${
+          isZimo ? 'opacity-95' : 'opacity-45'
         }`}
       />
       <div
-        className={`shockwave-ring pointer-events-none absolute h-48 w-48 rounded-full border-4 ${
-          isZimo ? 'border-amber-200' : 'border-amber-400'
+        className={`shockwave-ring pointer-events-none absolute h-72 w-72 rounded-full border-[10px] ${
+          isZimo ? 'border-yellow-300 shadow-[0_0_120px_#facc15]' : 'border-rose-500 shadow-[0_0_100px_#f43f5e]'
         }`}
-        style={{ animationDelay: '120ms' }}
+      />
+      <div
+        className={`shockwave-ring pointer-events-none absolute h-56 w-56 rounded-full border-[6px] ${
+          isZimo ? 'border-amber-200 shadow-[0_0_80px_#fde047]' : 'border-amber-400'
+        }`}
+        style={{ animationDelay: '140ms' }}
+      />
+      <div
+        className={`shockwave-ring pointer-events-none absolute h-40 w-40 rounded-full border-4 ${
+          isZimo ? 'border-white' : 'border-rose-300'
+        }`}
+        style={{ animationDelay: '280ms' }}
       />
 
       {/* 飄散金幣與星芒特效 */}
@@ -109,10 +122,10 @@ export function WinDramaticOverlay({ gameState, seatPlayers, onSkip }: WinDramat
           </div>
 
           <h2
-            className={`text-5xl font-black tracking-[0.18em] sm:text-7xl ${
+            className={`text-6xl font-black tracking-[0.16em] sm:text-8xl ${
               isZimo
-                ? 'bg-gradient-to-b from-yellow-100 via-yellow-300 to-amber-500 bg-clip-text text-transparent drop-shadow-[0_6px_24px_rgba(250,204,21,0.85)]'
-                : 'bg-gradient-to-b from-amber-100 via-rose-400 to-red-600 bg-clip-text text-transparent drop-shadow-[0_6px_24px_rgba(244,63,94,0.85)]'
+                ? 'bg-gradient-to-b from-white via-yellow-300 to-amber-500 bg-clip-text text-transparent drop-shadow-[0_10px_36px_rgba(250,204,21,0.95)]'
+                : 'bg-gradient-to-b from-amber-100 via-rose-400 to-red-600 bg-clip-text text-transparent drop-shadow-[0_10px_36px_rgba(244,63,94,0.95)]'
             }`}
           >
             {isZimo ? '自 摸 ！' : isRobbingKong ? '搶 槓 胡 ！' : '胡 牌 ！'}
@@ -126,13 +139,14 @@ export function WinDramaticOverlay({ gameState, seatPlayers, onSkip }: WinDramat
             <div className="w-full rounded-3xl border-2 border-yellow-300 bg-gradient-to-br from-amber-950/95 via-stone-900/95 to-yellow-950/90 p-4 shadow-[0_0_50px_rgba(250,204,21,0.4)] sm:p-6">
               <div className="flex flex-wrap items-center justify-center gap-4 sm:gap-6">
                 <div className="relative">
-                  <div
-                    style={{ backgroundColor: winner?.avatarColor ?? '#d97706' }}
-                    className="flex h-16 w-16 items-center justify-center rounded-full text-2xl font-black text-white ring-4 ring-yellow-300 shadow-[0_0_25px_#facc15] sm:h-20 sm:w-20 sm:text-3xl"
-                  >
-                    {winner ? Array.from(winner.nickname)[0] : '雀'}
-                  </div>
-                  <span className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-full bg-yellow-300 p-1 text-stone-950 shadow">
+                  <AvatarPortrait
+                    avatarId={winner?.avatarId}
+                    nickname={winner?.nickname}
+                    avatarColor={winner?.avatarColor}
+                    isBot={Boolean(winner?.isBot)}
+                    className="h-20 w-20 ring-4 ring-yellow-300 shadow-[0_0_32px_#facc15] sm:h-24 sm:w-24"
+                  />
+                  <span className="absolute -top-3.5 left-1/2 -translate-x-1/2 rounded-full bg-yellow-300 p-1.5 text-stone-950 shadow-lg">
                     <Crown className="h-4 w-4" />
                   </span>
                 </div>
@@ -183,12 +197,13 @@ export function WinDramaticOverlay({ gameState, seatPlayers, onSkip }: WinDramat
                     className="flex flex-col items-center gap-1 rounded-2xl border border-indigo-400/30 bg-slate-950/90 px-2 py-2.5 text-center"
                   >
                     <div className="gunner-shake relative">
-                      <div
-                        style={{ backgroundColor: victim?.avatarColor ?? '#475569' }}
-                        className="flex h-9 w-9 items-center justify-center rounded-full text-sm font-black text-white opacity-80 grayscale-[35%] ring-2 ring-indigo-400/60"
-                      >
-                        {victim ? Array.from(victim.nickname)[0] : '苦'}
-                      </div>
+                      <AvatarPortrait
+                        avatarId={victim?.avatarId}
+                        nickname={victim?.nickname}
+                        avatarColor={victim?.avatarColor}
+                        isBot={Boolean(victim?.isBot)}
+                        className="h-10 w-10 opacity-85 grayscale-[35%] ring-2 ring-indigo-400/60"
+                      />
                       <span className="absolute -right-1.5 -top-1 text-sm">😭</span>
                     </div>
                     <div className="w-full truncate text-[11px] font-bold text-slate-200">
@@ -211,12 +226,13 @@ export function WinDramaticOverlay({ gameState, seatPlayers, onSkip }: WinDramat
               </div>
 
               <div className="flex items-center gap-3">
-                <div
-                  style={{ backgroundColor: winner?.avatarColor ?? '#059669' }}
-                  className="flex h-14 w-14 items-center justify-center rounded-full text-2xl font-black text-white ring-4 ring-amber-300 shadow-lg"
-                >
-                  {winner ? Array.from(winner.nickname)[0] : '贏'}
-                </div>
+                <AvatarPortrait
+                  avatarId={winner?.avatarId}
+                  nickname={winner?.nickname}
+                  avatarColor={winner?.avatarColor}
+                  isBot={Boolean(winner?.isBot)}
+                  className="h-16 w-16 ring-4 ring-amber-300 shadow-lg sm:h-20 sm:w-20"
+                />
                 {result.winningTile && <MahjongTile tile={result.winningTile} size="sm" highlighted />}
               </div>
 
@@ -249,12 +265,13 @@ export function WinDramaticOverlay({ gameState, seatPlayers, onSkip }: WinDramat
 
                 {/* 抖動懊惱頭像 */}
                 <div className="gunner-shake relative my-0.5">
-                  <div
-                    style={{ backgroundColor: loser?.avatarColor ?? '#475569' }}
-                    className="flex h-14 w-14 items-center justify-center rounded-full text-2xl font-black text-white opacity-85 grayscale-[45%] ring-4 ring-indigo-400/80"
-                  >
-                    {loser ? Array.from(loser.nickname)[0] : '慘'}
-                  </div>
+                  <AvatarPortrait
+                    avatarId={loser?.avatarId}
+                    nickname={loser?.nickname}
+                    avatarColor={loser?.avatarColor}
+                    isBot={Boolean(loser?.isBot)}
+                    className="h-16 w-16 opacity-85 grayscale-[45%] ring-4 ring-indigo-400/80 sm:h-20 sm:w-20"
+                  />
                   <span className="absolute -bottom-1 -right-2 text-2xl drop-shadow">😫</span>
                   <span className="absolute -left-2 -top-1 text-lg">💦</span>
                 </div>

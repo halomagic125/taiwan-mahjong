@@ -1,5 +1,6 @@
 import type { BotDifficulty, PlayerInfo, SeatKey } from '../types.js';
 import type { GameEventLog } from './engine.js';
+import { getTileCatchphrase } from './tileVoiceLines.js';
 
 export type ChatterTrigger =
   | 'deal'
@@ -315,10 +316,14 @@ export class BotChatter {
         return;
       }
 
-      // 5. 電腦普通出牌時偶爾講幹話（機率 24% + 防洗版冷卻）
-      if (event.type === 'discard' && Math.random() < 0.24) {
-        const line = this.pickLine(actorBot, LINES[diff].discard);
-        if (line) this.scheduleSpeak(actorBot, line, 400);
+      // 5. 電腦出牌：優先講出每張牌專屬的台灣特色台詞（如南風「打掉困難啦！」、西風「塞吼哩！」），偶爾穿插一般垃圾話
+      if (event.type === 'discard') {
+        if (event.tile && Math.random() < 0.78) {
+          this.scheduleSpeak(actorBot, getTileCatchphrase(event.tile.code), 260, true);
+        } else if (Math.random() < 0.32) {
+          const line = this.pickLine(actorBot, LINES[diff].discard);
+          if (line) this.scheduleSpeak(actorBot, line, 400);
+        }
       }
     }
   }

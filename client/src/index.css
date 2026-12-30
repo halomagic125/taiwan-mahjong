@@ -11,6 +11,7 @@
   #root {
     width: 100%;
     height: 100%;
+    min-height: 100vh;
     min-height: 100dvh;
     margin: 0;
     padding: 0;
@@ -20,7 +21,7 @@
 
   body {
     font-family: 'Noto Sans TC', -apple-system, BlinkMacSystemFont, 'Microsoft JhengHei', sans-serif;
-    overflow: hidden;
+    overflow-x: hidden;
     touch-action: manipulation;
   }
 }
@@ -307,7 +308,23 @@
   animation: phone-rotate-hint 2.4s ease-in-out infinite;
 }
 
-/* 手機橫向全視野牌桌：考慮瀏海安全區與瀏覽器網址列，確保 667x320 ~ 932x430 全螢幕一屏完整顯示 */
+/* 手牌容器啟用 Container Query：手機直向與橫向皆維持「單排不換行」，依實際張數自動縮放，17 張完整入鏡絕不突出！ */
+.hand-cq {
+  container-type: inline-size;
+}
+
+@media (max-width: 639px) {
+  .hand-cq .mj-tile-hand {
+    --slot-w: calc((100cqw - 28px) / var(--hand-slots, 17));
+    width: clamp(18px, var(--slot-w), 44px);
+    height: clamp(44px, calc(var(--slot-w) * 1.95), 70px);
+    font-size: clamp(10px, calc(var(--slot-w) * 0.54), 19px);
+    border-bottom-width: 3px;
+    border-radius: 4px;
+  }
+}
+
+/* 手機橫向全視野牌桌：用 100cqw 精準計算單排手牌寬度，保證最後一張摸牌絕對不突出！ */
 [data-phone-landscape='true'] .mj-tile-xs {
   height: clamp(19px, 5.4dvh, 26px);
   width: clamp(14px, 1.85vw, 19.5px);
@@ -324,10 +341,11 @@
   border-radius: 4px;
 }
 
-[data-phone-landscape='true'] .mj-tile-hand {
-  height: clamp(44px, 15.8dvh, 68px);
-  width: clamp(30px, 4.65vw, 46px);
-  font-size: clamp(12.5px, 2.0vw, 18.5px);
+[data-phone-landscape='true'] .hand-cq .mj-tile-hand {
+  --slot-w: calc((100cqw - 50px) / var(--hand-slots, 17));
+  width: clamp(24px, var(--slot-w), 46px);
+  height: clamp(42px, 15.6dvh, 68px);
+  font-size: clamp(12px, calc(var(--slot-w) * 0.45), 18.5px);
   border-bottom-width: 3px;
   border-radius: 5px;
 }

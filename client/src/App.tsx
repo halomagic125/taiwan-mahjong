@@ -9,8 +9,12 @@ import {
   Mic,
   MicOff,
   Minimize2,
+  Music,
   PhoneCall,
   PhoneOff,
+  Shield,
+  ShieldCheck,
+  Speech,
   Users,
   Volume2,
   VolumeX,
@@ -19,6 +23,8 @@ import {
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { AdminPanel } from './components/AdminPanel';
+import { AvatarPortrait } from './components/AvatarPortrait';
 import { ChatPanel } from './components/ChatPanel';
 import { MahjongGameBoard } from './components/MahjongGameBoard';
 import { MahjongTable } from './components/MahjongTable';
@@ -39,7 +45,9 @@ import {
   type StakesPresetId,
 } from './types/lobby';
 import type { ClaimDecision, TileCode } from './types/mahjong';
+import { setBgmEnabled } from './utils/bgm';
 import { setSoundEnabled } from './utils/sound';
+import { setVoiceAnnouncerEnabled, unlockSpeechSynthesis } from './utils/tileVoiceLines';
 
 export function App() {
   const {
@@ -48,23 +56,32 @@ export function App() {
     resuming,
     sessionId,
     nickname,
+    avatarId,
     lobbyRooms,
     inRoom,
     resumedNotice,
     kickedNotice,
     hostMuteNotice,
+    adminNotice,
+    isAdmin,
+    adminRooms,
     room,
     gameState,
     messages,
     latestBotChatter,
+    latestEmoji,
     myPlayer,
     speakingMap,
-    setProfileNickname,
+    setProfile,
     joinRoom,
     leaveRoom,
     sitDown,
     standUp,
     leaveTableMidGame,
+    toggleAway,
+    requestLoan,
+    respondLoan,
+    sendEmoji,
     kickFromSeat,
     hostMuteSpectator,
     addBot,
@@ -83,14 +100,24 @@ export function App() {
     declareZimo,
     declareSelfKong,
     sendChat,
+    adminLogin,
+    adminLogout,
+    adminKickSeat,
+    adminKickPlayer,
+    adminMutePlayer,
+    adminTransferHost,
+    adminSetStakes,
+    adminEndGame,
+    adminResetRoom,
+    adminBroadcast,
   } = useSocket();
 
-  const isHostMuted = Boolean(myPlayer?.isHostMuted && !myPlayer?.seat);
+  const isHostMuted = Boolean(myPlayer?.isHostMuted);
 
   const hostMutedSocketIds = useMemo(() => {
     if (!room) return [];
     return room.players
-      .filter((p) => p.isHostMuted && !p.seat && p.socketId)
+      .filter((p) => p.isHostMuted && p.socketId)
       .map((p) => p.socketId as string);
   }, [room]);
 
@@ -110,6 +137,8 @@ export function App() {
 
   const [toast, setToast] = useState<string | null>(null);
   const [sfxOn, setSfxOn] = useState(true);
+  const [bgmOn, setBgmOn] = useState(false);
+  const [announcerOn, setAnnouncerOn] = useState(true);
   const [editingNickname, setEditingNickname] = useState(false);
   const [joiningRoomId, setJoiningRoomId] = useState<RoomId | null>(null);
   const [landscapeGuardDismissed, setLandscapeGuardDismissed] = useState(false);
@@ -117,6 +146,7 @@ export function App() {
   const [landscapeChatOpen, setLandscapeChatOpen] = useState(false);
   const [landscapeChatUnread, setLandscapeChatUnread] = useState(0);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [adminPanelOpen, setAdminPanelOpen] = useState(false);
 
   const { isPhonePortrait, isPhoneLandscape } = useMobileOrientation();
 
@@ -165,6 +195,12 @@ export function App() {
     }
   }, [hostMuteNotice, showToast]);
 
+  useEffect(() => {
+    if (adminNotice) {
+      showToast(adminNotice.text);
+    }
+  }, [adminNotice, showToast]);
+
   const handleToggleSfx = () => {
     setSfxOn((prev) => {
       const next = !prev;
@@ -172,6 +208,49 @@ export function App() {
       return next;
     });
   };
+
+  const handleToggleBgm = () => {
+    setBgmOn((prev) => {
+      const next = !prev;
+      setBgmEnabled(next);
+      return next;
+    });
+  };
+
+  const handleToggleAnnouncer = () => {
+    setAnnouncerOn((prev) => {
+      const next = !prev;
+      setVoiceAnnouncerEnabled(next);
+      if (next) {
+        unlockSpeechSynthesis('語音報牌已開啟');
+        showToast('🗣️ 已開啟出牌特色語音播報（請確認手機側邊未切靜音）');
+      } else {
+        showToast('🔇 已關閉出牌語音播報');
+      }
+      return next;
+    });
+  };
+
+  // 手機瀏覽器（特別是 iOS Safari / Chrome）需在首次使用者觸控時同步解鎖語音引擎
+  useEffect(() => {
+    const onFirstUserGesture = () => {
+      unlockSpeechSynthesis();
+    };
+    window.addEventListener('pointerdown', onFirstUserGesture, { once: true, passive: true });
+    window.addEventListener('touchstart', onFirstUserGesture, { once: true, passive: true });
+    window.addEventListener('click', onFirstUserGesture, { once: true, passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', onFirstUserGesture);
+      window.removeEventListener('touchstart', onFirstUserGesture);
+      window.removeEventListener('click', onFirstUserGesture);
+    };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      setBgmEnabled(false);
+    };
+  }, []);
 
   // 將本地端即時講話狀態合併進 speakingMap（以 sessionId 為 key）
   const mergedSpeakingMap = useMemo(() => {
@@ -199,8 +278,8 @@ export function App() {
     return room.players.filter((p) => p.isBot).length;
   }, [room]);
 
-  const handleConfirmNickname = async (inputName: string) => {
-    setProfileNickname(inputName);
+  const handleConfirmProfile = async (inputName: string, pickedAvatarId: string) => {
+    setProfile(inputName, pickedAvatarId);
     setEditingNickname(false);
   };
 
@@ -210,7 +289,7 @@ export function App() {
       return;
     }
     setJoiningRoomId(roomId);
-    const res = await joinRoom(roomId, nickname);
+    const res = await joinRoom(roomId, nickname, avatarId);
     setJoiningRoomId(null);
     if (!res.ok && res.error) {
       showToast(res.error);
@@ -345,6 +424,34 @@ export function App() {
     if (!res.ok && res.error) showToast(res.error);
   };
 
+  const handleToggleAway = async () => {
+    const res = await toggleAway();
+    if (!res.ok && res.error) {
+      showToast(res.error);
+    } else if (res.data) {
+      showToast(res.data.isAway ? '🤖 已開啟暫離：電腦正在幫您代打！' : '🙋 已取消代打，恢復手動操作！');
+    }
+  };
+
+  const handleRequestLoan = async (lenderSeat: SeatKey, amount?: number) => {
+    const res = await requestLoan(lenderSeat, amount);
+    if (!res.ok && res.error) {
+      showToast(res.error);
+    } else if (res.data && !res.data.autoApproved) {
+      showToast(`已送出 $${res.data.amount.toLocaleString()} 借款請求，請等待對方回應`);
+    }
+  };
+
+  const handleRespondLoan = async (requestId: string, accept: boolean) => {
+    const res = await respondLoan(requestId, accept);
+    if (!res.ok && res.error) showToast(res.error);
+  };
+
+  const handleSendEmoji = async (emoji: string, label: string) => {
+    const res = await sendEmoji(emoji, label);
+    if (!res.ok && res.error) showToast(res.error);
+  };
+
   const handleSendChat = async (text: string) => {
     const res = await sendChat(text);
     if (!res.ok && res.error) showToast(res.error);
@@ -367,7 +474,19 @@ export function App() {
   }, [isPlayingBoard, isPhoneLandscape, isPhoneLandscapeInRoom]);
 
   return (
-    <div className="fixed inset-0 flex h-full w-full flex-col overflow-hidden bg-stone-950 text-stone-100">
+    <div
+      className="relative flex h-dvh w-full flex-col overflow-hidden bg-stone-950 text-stone-100"
+      style={{
+        paddingLeft: 'env(safe-area-inset-left)',
+        paddingRight: 'env(safe-area-inset-right)',
+        paddingBottom: 'env(safe-area-inset-bottom)',
+      }}
+    >
+      {/* 滿版深色延伸背板：確保橫向時動態島與底部安全區皆為無縫深色背景 */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed -inset-16 -z-10 bg-stone-950"
+      />
       {/* 手機直立開打時，引導使用者改為橫拿遊玩 */}
       <MobileLandscapeGuard
         visible={isPlayingBoard && isPhonePortrait && !landscapeGuardDismissed}
@@ -384,9 +503,71 @@ export function App() {
         </div>
       )}
 
-      {/* 進入大廳前的暱稱設定彈窗 */}
+      {/* 全域管理者登入與跨房管理後台 */}
+      <AdminPanel
+        open={adminPanelOpen}
+        isAdmin={isAdmin}
+        rooms={adminRooms}
+        onClose={() => setAdminPanelOpen(false)}
+        onLogin={adminLogin}
+        onLogout={async () => {
+          await adminLogout();
+          showToast('已登出全域管理者');
+        }}
+        onEnterRoom={(roomId) => {
+          void handleEnterRoom(roomId);
+        }}
+        onKickSeat={async (roomId, seat) => {
+          const res = await adminKickSeat(roomId, seat);
+          if (!res.ok && res.error) showToast(res.error);
+        }}
+        onKickPlayer={async (roomId, targetPlayerId) => {
+          const res = await adminKickPlayer(roomId, targetPlayerId);
+          if (!res.ok && res.error) showToast(res.error);
+          else showToast('已將成員移出房間');
+        }}
+        onMutePlayer={async (roomId, targetPlayerId, muted) => {
+          const res = await adminMutePlayer(roomId, targetPlayerId, muted);
+          if (!res.ok && res.error) showToast(res.error);
+        }}
+        onTransferHost={async (roomId, targetPlayerId) => {
+          const res = await adminTransferHost(roomId, targetPlayerId);
+          if (!res.ok && res.error) showToast(res.error);
+          else showToast('已更新該房房長');
+        }}
+        onSetStakes={async (roomId, presetId) => {
+          const res = await adminSetStakes(roomId, presetId);
+          if (!res.ok && res.error) showToast(res.error);
+        }}
+        onEndGame={async (roomId) => {
+          const res = await adminEndGame(roomId);
+          if (!res.ok && res.error) showToast(res.error);
+          else showToast('已強制結束該房牌局');
+        }}
+        onResetRoom={async (roomId) => {
+          const res = await adminResetRoom(roomId);
+          if (!res.ok && res.error) showToast(res.error);
+          else showToast('已清空並重設房間');
+        }}
+        onBroadcast={async (target, text) => {
+          const res = await adminBroadcast(target, text);
+          if (!res.ok && res.error) {
+            showToast(res.error);
+            return false;
+          }
+          showToast('已發送管理者公告');
+          return true;
+        }}
+      />
+
+      {/* 進入大廳前的暱稱與 12 角色頭像設定彈窗 */}
       {showNicknameModal && (
-        <NicknameModal connected={connected} initialNickname={nickname} onSubmit={handleConfirmNickname} />
+        <NicknameModal
+          connected={connected}
+          initialNickname={nickname}
+          initialAvatarId={avatarId}
+          onSubmit={handleConfirmProfile}
+        />
       )}
 
       {/* 錯誤／操作提示浮動條 */}
@@ -563,6 +744,60 @@ export function App() {
 
           <button
             type="button"
+            onClick={() => setAdminPanelOpen(true)}
+            title={isAdmin ? '開啟全域房間管理後台' : '管理者登入（管理所有房間）'}
+            className={`flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border font-bold transition active:scale-95 ${
+              isPhoneLandscapeInRoom ? 'px-1.5 py-0.5 text-[10px]' : 'px-2 py-1.5 text-xs sm:px-2.5'
+            } ${
+              isAdmin
+                ? 'border-violet-400/70 bg-violet-600/30 text-violet-200 shadow-sm shadow-violet-500/20 hover:bg-violet-600/45'
+                : 'border-stone-700 bg-stone-800/90 text-stone-300 hover:border-violet-400/60 hover:text-violet-200'
+            }`}
+          >
+            {isAdmin ? (
+              <ShieldCheck className={isPhoneLandscapeInRoom ? 'h-3 w-3 text-violet-300' : 'h-3.5 w-3.5 text-violet-300'} />
+            ) : (
+              <Shield className={isPhoneLandscapeInRoom ? 'h-3 w-3' : 'h-3.5 w-3.5'} />
+            )}
+            <span className={isPhoneLandscapeInRoom ? '' : 'hidden sm:inline'}>
+              {isAdmin ? '管理後台' : '管理者'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleToggleBgm}
+            title={bgmOn ? '關閉古風背景音樂' : '開啟古風背景音樂'}
+            className={`flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border font-medium transition active:scale-95 ${
+              isPhoneLandscapeInRoom ? 'px-1.5 py-0.5 text-[10px]' : 'px-2 py-1.5 text-xs sm:px-2.5'
+            } ${
+              bgmOn
+                ? 'border-amber-400/55 bg-amber-950/55 text-amber-200 hover:bg-amber-900/60'
+                : 'border-stone-700 bg-stone-800 text-stone-400 hover:text-stone-200'
+            }`}
+          >
+            <Music className={isPhoneLandscapeInRoom ? 'h-3 w-3' : 'h-3.5 w-3.5'} />
+            {!isPhoneLandscapeInRoom && <span className="hidden md:inline">{bgmOn ? '音樂開' : '音樂關'}</span>}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleToggleAnnouncer}
+            title={announcerOn ? '關閉出牌特色語音播報' : '開啟出牌特色語音播報'}
+            className={`flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border font-medium transition active:scale-95 ${
+              isPhoneLandscapeInRoom ? 'px-1.5 py-0.5 text-[10px]' : 'px-2 py-1.5 text-xs sm:px-2.5'
+            } ${
+              announcerOn
+                ? 'border-sky-400/55 bg-sky-950/55 text-sky-200 hover:bg-sky-900/60'
+                : 'border-stone-700 bg-stone-800 text-stone-400 hover:text-stone-200'
+            }`}
+          >
+            <Speech className={isPhoneLandscapeInRoom ? 'h-3 w-3' : 'h-3.5 w-3.5'} />
+            {!isPhoneLandscapeInRoom && <span className="hidden md:inline">{announcerOn ? '報牌開' : '報牌關'}</span>}
+          </button>
+
+          <button
+            type="button"
             onClick={handleToggleSfx}
             title={sfxOn ? '關閉打牌音效' : '開啟打牌音效'}
             className={`flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border font-medium transition active:scale-95 ${
@@ -584,10 +819,12 @@ export function App() {
           {inRoom && myPlayer && (
             <>
               {!isPhoneLandscapeInRoom && (
-                <div className="flex items-center gap-1.5 rounded-xl border border-stone-700/80 bg-stone-800/80 px-2 py-1 text-xs sm:gap-2 sm:px-2.5 sm:py-1.5">
-                  <span
-                    style={{ backgroundColor: myPlayer.avatarColor }}
-                    className={`h-2 w-2 shrink-0 rounded-full sm:h-2.5 sm:w-2.5 ${
+                <div className="flex items-center gap-1.5 rounded-xl border border-stone-700/80 bg-stone-800/80 px-2 py-1 text-xs sm:gap-2 sm:px-2.5 sm:py-1">
+                  <AvatarPortrait
+                    avatarId={myPlayer.avatarId ?? avatarId}
+                    nickname={myPlayer.nickname}
+                    avatarColor={myPlayer.avatarColor}
+                    className={`h-5 w-5 sm:h-6 sm:w-6 ${
                       !isHostMuted && isLocalSpeaking ? 'ring-2 ring-emerald-400' : ''
                     }`}
                   />
@@ -658,6 +895,7 @@ export function App() {
             hostId={room?.hostId ?? null}
             myPlayerId={sessionId}
             speakingMap={mergedSpeakingMap}
+            isAdmin={isAdmin}
             compact
             onHostMute={handleHostMuteSpectator}
           />
@@ -668,6 +906,7 @@ export function App() {
       {!inRoom ? (
         <RoomLobby
           nickname={nickname ?? '玩家'}
+          avatarId={avatarId}
           rooms={lobbyRooms}
           connected={connected}
           joiningRoomId={joiningRoomId}
@@ -681,7 +920,7 @@ export function App() {
               isPhoneLandscapeInRoom
                 ? 'gap-0 overflow-hidden p-0.5'
                 : isPlayingBoard
-                  ? 'gap-1 overflow-hidden px-0.5 pb-10 pt-0.5 sm:gap-3 sm:px-5 sm:pt-2.5 lg:pb-4'
+                  ? 'gap-1 overflow-hidden px-0.5 pb-10 pt-0.5 sm:gap-1.5 sm:px-3 sm:pt-1.5 lg:pb-2'
                   : 'custom-scrollbar gap-2 overflow-y-auto px-1.5 pb-14 pt-1.5 sm:gap-3 sm:px-5 sm:pt-2.5 lg:pb-4'
             }`}
           >
@@ -721,6 +960,7 @@ export function App() {
                   seatPlayers={room.seats}
                   messages={messages}
                   latestBotChatter={latestBotChatter}
+                  latestEmoji={latestEmoji}
                   myPlayerId={sessionId}
                   mySeat={myPlayer?.seat ?? null}
                   speakingMap={mergedSpeakingMap}
@@ -734,6 +974,10 @@ export function App() {
                   onZimo={handleZimo}
                   onSelfKong={handleSelfKong}
                   onNextRound={handleNextRound}
+                  onToggleAway={handleToggleAway}
+                  onRequestLoan={handleRequestLoan}
+                  onRespondLoan={handleRespondLoan}
+                  onSendEmoji={handleSendEmoji}
                   onLeaveTable={handleLeaveTable}
                   onReturnToLobby={handleReturnToLobby}
                 />
@@ -753,6 +997,7 @@ export function App() {
                   myPlayerId={sessionId}
                   mySeat={myPlayer?.seat ?? null}
                   speakingMap={mergedSpeakingMap}
+                  isAdmin={isAdmin}
                   phoneLandscape={isPhoneLandscape}
                   onSit={handleSit}
                   onStand={handleStand}
@@ -774,6 +1019,7 @@ export function App() {
                   hostId={room?.hostId ?? null}
                   myPlayerId={sessionId}
                   speakingMap={mergedSpeakingMap}
+                  isAdmin={isAdmin}
                   compact={isPlayingBoard}
                   onHostMute={handleHostMuteSpectator}
                 />

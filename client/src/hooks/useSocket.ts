@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { io, type Socket } from 'socket.io-client';
 import type {
   ActionResult,
+  AdminRoomDetail,
   BotChatterBubble,
   BotDifficulty,
   ChatMessage,
@@ -11,12 +12,15 @@ import type {
   RoomSummary,
   SeatKey,
   StakesPresetId,
+  TableEmojiEvent,
 } from '../types/lobby';
 import type { ClaimDecision, ClientGameState, TileCode } from '../types/mahjong';
+import { DEFAULT_AVATAR_ID } from '../utils/avatars';
 
 const SOCKET_URL = import.meta.env.VITE_SOCKET_URL || window.location.origin;
 const SESSION_ID_KEY = 'tw_mahjong_session_id';
 const NICKNAME_KEY = 'tw_mahjong_nickname';
+const AVATAR_ID_KEY = 'tw_mahjong_avatar_id';
 
 function createFreshSessionId(): string {
   const generated =
@@ -59,33 +63,59 @@ function saveNickname(name: string): void {
   }
 }
 
+function getSavedAvatarId(): string {
+  try {
+    return window.sessionStorage.getItem(AVATAR_ID_KEY) || DEFAULT_AVATAR_ID;
+  } catch {
+    return DEFAULT_AVATAR_ID;
+  }
+}
+
+function saveAvatarId(avatarId: string): void {
+  try {
+    window.sessionStorage.setItem(AVATAR_ID_KEY, avatarId);
+  } catch {
+    // 忽略隱私模式儲存限制
+  }
+}
+
 export interface UseSocketReturn {
   socket: Socket | null;
   connected: boolean;
   resuming: boolean;
   sessionId: string;
   nickname: string | null;
+  avatarId: string;
   lobbyRooms: RoomSummary[];
   currentRoomId: RoomId | null;
   inRoom: boolean;
   resumedNotice: string | null;
   kickedNotice: { id: number; text: string } | null;
   hostMuteNotice: { id: number; text: string; muted: boolean } | null;
+  adminNotice: { id: number; text: string } | null;
+  isAdmin: boolean;
+  adminRooms: AdminRoomDetail[];
   room: RoomSnapshot | null;
   gameState: ClientGameState | null;
   messages: ChatMessage[];
   latestBotChatter: BotChatterBubble | null;
+  latestEmoji: TableEmojiEvent | null;
   myPlayer: PlayerInfo | null;
   speakingMap: Record<string, boolean>;
-  setProfileNickname: (name: string) => void;
+  setProfile: (name: string, nextAvatarId: string) => void;
   joinRoom: (
     roomId: RoomId,
     nicknameOverride?: string,
+    avatarIdOverride?: string,
   ) => Promise<ActionResult<{ player: PlayerInfo; resumed: boolean; roomId: RoomId }>>;
   leaveRoom: () => Promise<ActionResult>;
   sitDown: (seat: SeatKey) => Promise<ActionResult>;
   standUp: () => Promise<ActionResult>;
   leaveTableMidGame: () => Promise<ActionResult>;
+  toggleAway: (away?: boolean) => Promise<ActionResult<{ isAway: boolean }>>;
+  requestLoan: (lenderSeat: SeatKey, amount?: number) => Promise<ActionResult<{ autoApproved: boolean; amount: number }>>;
+  respondLoan: (requestId: string, accept: boolean) => Promise<ActionResult>;
+  sendEmoji: (emoji: string, label: string) => Promise<ActionResult>;
   kickFromSeat: (seat: SeatKey) => Promise<ActionResult>;
   hostMuteSpectator: (targetPlayerId: string, muted: boolean) => Promise<ActionResult>;
   addBot: (seat: SeatKey, difficulty: BotDifficulty) => Promise<ActionResult>;
@@ -104,29 +134,46 @@ export interface UseSocketReturn {
   declareZimo: () => Promise<ActionResult>;
   declareSelfKong: (type: 'angang' | 'jiagang', code: TileCode) => Promise<ActionResult>;
   sendChat: (text: string) => Promise<ActionResult>;
+  adminLogin: (password: string) => Promise<ActionResult<{ rooms: AdminRoomDetail[] }>>;
+  adminLogout: () => Promise<ActionResult>;
+  adminKickSeat: (roomId: RoomId, seat: SeatKey) => Promise<ActionResult>;
+  adminKickPlayer: (roomId: RoomId, targetPlayerId: string) => Promise<ActionResult>;
+  adminMutePlayer: (roomId: RoomId, targetPlayerId: string, muted: boolean) => Promise<ActionResult>;
+  adminTransferHost: (roomId: RoomId, targetPlayerId: string) => Promise<ActionResult>;
+  adminSetStakes: (roomId: RoomId, presetId: StakesPresetId) => Promise<ActionResult>;
+  adminEndGame: (roomId: RoomId) => Promise<ActionResult>;
+  adminResetRoom: (roomId: RoomId) => Promise<ActionResult>;
+  adminBroadcast: (target: 'all' | RoomId, text: string) => Promise<ActionResult>;
 }
 
 export function useSocket(): UseSocketReturn {
   const [sessionId, setSessionId] = useState<string>(() => getOrCreateSessionId());
   const sessionIdRef = useRef<string>(sessionId);
   const initialNick = useMemo(() => getSavedNickname(), []);
+  const initialAvatar = useMemo(() => getSavedAvatarId(), []);
 
   const [socket, setSocket] = useState<Socket | null>(null);
   const [connected, setConnected] = useState(false);
   const [resuming, setResuming] = useState<boolean>(() => Boolean(initialNick));
   const [nickname, setNickname] = useState<string | null>(initialNick);
+  const [avatarId, setAvatarId] = useState<string>(initialAvatar);
   const [lobbyRooms, setLobbyRooms] = useState<RoomSummary[]>([]);
   const [currentRoomId, setCurrentRoomId] = useState<RoomId | null>(null);
   const [resumedNotice, setResumedNotice] = useState<string | null>(null);
   const [kickedNotice, setKickedNotice] = useState<{ id: number; text: string } | null>(null);
   const [hostMuteNotice, setHostMuteNotice] = useState<{ id: number; text: string; muted: boolean } | null>(null);
+  const [adminNotice, setAdminNotice] = useState<{ id: number; text: string } | null>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [adminRooms, setAdminRooms] = useState<AdminRoomDetail[]>([]);
   const [room, setRoom] = useState<RoomSnapshot | null>(null);
   const [gameState, setGameState] = useState<ClientGameState | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [latestBotChatter, setLatestBotChatter] = useState<BotChatterBubble | null>(null);
+  const [latestEmoji, setLatestEmoji] = useState<TableEmojiEvent | null>(null);
   const [speakingMap, setSpeakingMap] = useState<Record<string, boolean>>({});
 
   const nicknameRef = useRef<string | null>(initialNick);
+  const avatarIdRef = useRef<string>(initialAvatar);
   const currentRoomIdRef = useRef<RoomId | null>(null);
 
   useEffect(() => {
@@ -143,6 +190,18 @@ export function useSocket(): UseSocketReturn {
     const onConnect = () => {
       setConnected(true);
       const activeSessionId = sessionIdRef.current;
+
+      // 嘗試恢復全域管理者權限（若此分頁已登入過管理者）
+      s.emit(
+        'admin:resume',
+        { sessionId: activeSessionId },
+        (adminRes: ActionResult<{ isAdmin: boolean; rooms?: AdminRoomDetail[] }>) => {
+          if (adminRes?.ok && adminRes.data?.isAdmin) {
+            setIsAdmin(true);
+            if (adminRes.data.rooms) setAdminRooms(adminRes.data.rooms);
+          }
+        },
+      );
 
       // 優先嘗試用既有 sessionId 恢復先前的房間與座位（例如 F5 重整或短暫斷線）
       if (nicknameRef.current || currentRoomIdRef.current) {
@@ -167,7 +226,12 @@ export function useSocket(): UseSocketReturn {
               const roomIdToRejoin = currentRoomIdRef.current;
               s.emit(
                 'room:join',
-                { roomId: roomIdToRejoin, nickname: nicknameRef.current, sessionId: activeSessionId },
+                {
+                  roomId: roomIdToRejoin,
+                  nickname: nicknameRef.current,
+                  avatarId: avatarIdRef.current,
+                  sessionId: activeSessionId,
+                },
                 (joinRes: ActionResult<{ player: PlayerInfo; resumed: boolean; roomId: RoomId }>) => {
                   if (joinRes?.ok && joinRes.data?.roomId) {
                     currentRoomIdRef.current = joinRes.data.roomId;
@@ -236,6 +300,10 @@ export function useSocket(): UseSocketReturn {
       setLatestBotChatter(bubble);
     };
 
+    const onTableEmoji = (evt: TableEmojiEvent) => {
+      setLatestEmoji(evt);
+    };
+
     const onSpeakingUpdate = ({ playerId, isSpeaking }: { playerId: string; isSpeaking: boolean }) => {
       setSpeakingMap((prev) => {
         if (Boolean(prev[playerId]) === isSpeaking) return prev;
@@ -255,9 +323,28 @@ export function useSocket(): UseSocketReturn {
         id: Date.now(),
         muted,
         text: muted
-          ? `房長「${hostNickname}」已將您的麥克風靜音（您目前不在牌桌上，仍可收聽與文字聊天）`
-          : `房長「${hostNickname}」已解除您的麥克風靜音，現在可以自由開麥發言`,
+          ? `${hostNickname} 已將您的麥克風靜音（仍可收聽與文字聊天）`
+          : `${hostNickname} 已解除您的麥克風靜音，現在可以自由開麥發言`,
       });
+    };
+
+    const onAdminState = (details: AdminRoomDetail[]) => {
+      setAdminRooms(details);
+    };
+
+    const onAdminKickedRoom = ({ reason }: { roomName: string; reason: string }) => {
+      currentRoomIdRef.current = null;
+      setCurrentRoomId(null);
+      setRoom(null);
+      setMessages([]);
+      setLatestBotChatter(null);
+      setGameState(null);
+      setSpeakingMap({});
+      setAdminNotice({ id: Date.now(), text: reason });
+    };
+
+    const onAdminAnnouncement = ({ text }: { text: string }) => {
+      setAdminNotice({ id: Date.now(), text });
     };
 
     s.on('connect', onConnect);
@@ -267,9 +354,13 @@ export function useSocket(): UseSocketReturn {
     s.on('game:state', onGameState);
     s.on('chat:message', onChatMessage);
     s.on('table:bot-chatter', onBotChatter);
+    s.on('table:emoji', onTableEmoji);
     s.on('voice:speaking-update', onSpeakingUpdate);
     s.on('seat:kicked', onSeatKicked);
     s.on('voice:host-muted', onVoiceHostMuted);
+    s.on('admin:state', onAdminState);
+    s.on('admin:kicked-room', onAdminKickedRoom);
+    s.on('admin:announcement', onAdminAnnouncement);
 
     return () => {
       s.off('connect', onConnect);
@@ -279,9 +370,13 @@ export function useSocket(): UseSocketReturn {
       s.off('game:state', onGameState);
       s.off('chat:message', onChatMessage);
       s.off('table:bot-chatter', onBotChatter);
+      s.off('table:emoji', onTableEmoji);
       s.off('voice:speaking-update', onSpeakingUpdate);
       s.off('seat:kicked', onSeatKicked);
       s.off('voice:host-muted', onVoiceHostMuted);
+      s.off('admin:state', onAdminState);
+      s.off('admin:kicked-room', onAdminKickedRoom);
+      s.off('admin:announcement', onAdminAnnouncement);
       s.disconnect();
     };
   }, []);
@@ -307,23 +402,30 @@ export function useSocket(): UseSocketReturn {
     [socket],
   );
 
-  const setProfileNickname = useCallback((name: string) => {
+  const setProfile = useCallback((name: string, nextAvatarId: string) => {
     const cleaned = name.trim().replace(/\s+/g, ' ').slice(0, 16);
     const finalName = cleaned.length > 0 ? cleaned : `雀神_${Math.floor(1000 + Math.random() * 9000)}`;
+    const finalAvatar = nextAvatarId || DEFAULT_AVATAR_ID;
     nicknameRef.current = finalName;
+    avatarIdRef.current = finalAvatar;
     saveNickname(finalName);
+    saveAvatarId(finalAvatar);
     setNickname(finalName);
+    setAvatarId(finalAvatar);
   }, []);
 
   const joinRoom = useCallback(
     async (
       roomId: RoomId,
       nicknameOverride?: string,
+      avatarIdOverride?: string,
     ): Promise<ActionResult<{ player: PlayerInfo; resumed: boolean; roomId: RoomId }>> => {
       const targetName = (nicknameOverride ?? nicknameRef.current ?? '').trim();
+      const targetAvatar = avatarIdOverride ?? avatarIdRef.current;
       // 先清空舊房間殘留訊息，避免兩間房聊天紀錄混雜
       setMessages([]);
       setLatestBotChatter(null);
+      setLatestEmoji(null);
       setRoom(null);
       setGameState(null);
       setSpeakingMap({});
@@ -332,6 +434,7 @@ export function useSocket(): UseSocketReturn {
       const res = await emitWithAck<{ player: PlayerInfo; resumed: boolean; roomId: RoomId }>('room:join', {
         roomId,
         nickname: targetName,
+        avatarId: targetAvatar,
         sessionId: sessionIdRef.current,
       });
       if (res.ok && res.data?.player) {
@@ -371,6 +474,23 @@ export function useSocket(): UseSocketReturn {
   const sitDown = useCallback((seat: SeatKey) => emitWithAck('seat:sit', { seat }), [emitWithAck]);
   const standUp = useCallback(() => emitWithAck('seat:stand'), [emitWithAck]);
   const leaveTableMidGame = useCallback(() => emitWithAck('game:leave-table'), [emitWithAck]);
+  const toggleAway = useCallback(
+    (away?: boolean) => emitWithAck<{ isAway: boolean }>('game:toggle-away', { away }),
+    [emitWithAck],
+  );
+  const requestLoan = useCallback(
+    (lenderSeat: SeatKey, amount?: number) =>
+      emitWithAck<{ autoApproved: boolean; amount: number }>('game:request-loan', { lenderSeat, amount }),
+    [emitWithAck],
+  );
+  const respondLoan = useCallback(
+    (requestId: string, accept: boolean) => emitWithAck('game:respond-loan', { requestId, accept }),
+    [emitWithAck],
+  );
+  const sendEmoji = useCallback(
+    (emoji: string, label: string) => emitWithAck('table:emoji', { emoji, label }),
+    [emitWithAck],
+  );
   const kickFromSeat = useCallback((seat: SeatKey) => emitWithAck('seat:kick', { seat }), [emitWithAck]);
   const hostMuteSpectator = useCallback(
     (targetPlayerId: string, muted: boolean) => emitWithAck('voice:host-mute', { targetPlayerId, muted }),
@@ -402,6 +522,74 @@ export function useSocket(): UseSocketReturn {
   );
   const sendChat = useCallback((text: string) => emitWithAck('chat:send', { text }), [emitWithAck]);
 
+  const adminLogin = useCallback(
+    async (password: string): Promise<ActionResult<{ rooms: AdminRoomDetail[] }>> => {
+      const res = await emitWithAck<{ rooms: AdminRoomDetail[] }>('admin:login', {
+        password,
+        sessionId: sessionIdRef.current,
+      });
+      if (res.ok) {
+        setIsAdmin(true);
+        if (res.data?.rooms) setAdminRooms(res.data.rooms);
+      }
+      return res;
+    },
+    [emitWithAck],
+  );
+
+  const adminLogout = useCallback(async (): Promise<ActionResult> => {
+    const res = await emitWithAck('admin:logout');
+    if (res.ok) {
+      setIsAdmin(false);
+      setAdminRooms([]);
+    }
+    return res;
+  }, [emitWithAck]);
+
+  const adminKickSeat = useCallback(
+    (roomId: RoomId, seat: SeatKey) => emitWithAck('admin:kick-seat', { roomId, seat }),
+    [emitWithAck],
+  );
+
+  const adminKickPlayer = useCallback(
+    (roomId: RoomId, targetPlayerId: string) =>
+      emitWithAck('admin:kick-player', { roomId, targetPlayerId }),
+    [emitWithAck],
+  );
+
+  const adminMutePlayer = useCallback(
+    (roomId: RoomId, targetPlayerId: string, muted: boolean) =>
+      emitWithAck('admin:mute-player', { roomId, targetPlayerId, muted }),
+    [emitWithAck],
+  );
+
+  const adminTransferHost = useCallback(
+    (roomId: RoomId, targetPlayerId: string) =>
+      emitWithAck('admin:transfer-host', { roomId, targetPlayerId }),
+    [emitWithAck],
+  );
+
+  const adminSetStakes = useCallback(
+    (roomId: RoomId, presetId: StakesPresetId) =>
+      emitWithAck('admin:set-stakes', { roomId, presetId }),
+    [emitWithAck],
+  );
+
+  const adminEndGame = useCallback(
+    (roomId: RoomId) => emitWithAck('admin:end-game', { roomId }),
+    [emitWithAck],
+  );
+
+  const adminResetRoom = useCallback(
+    (roomId: RoomId) => emitWithAck('admin:reset-room', { roomId }),
+    [emitWithAck],
+  );
+
+  const adminBroadcast = useCallback(
+    (target: 'all' | RoomId, text: string) => emitWithAck('admin:broadcast', { target, text }),
+    [emitWithAck],
+  );
+
   const myPlayer = useMemo(() => {
     if (!room) return null;
     return room.players.find((p) => p.id === sessionId) ?? null;
@@ -413,24 +601,33 @@ export function useSocket(): UseSocketReturn {
     resuming,
     sessionId,
     nickname,
+    avatarId,
     lobbyRooms,
     currentRoomId,
     inRoom: Boolean(currentRoomId),
     resumedNotice,
     kickedNotice,
     hostMuteNotice,
+    adminNotice,
+    isAdmin,
+    adminRooms,
     room,
     gameState,
     messages,
     latestBotChatter,
+    latestEmoji,
     myPlayer,
     speakingMap,
-    setProfileNickname,
+    setProfile,
     joinRoom,
     leaveRoom,
     sitDown,
     standUp,
     leaveTableMidGame,
+    toggleAway,
+    requestLoan,
+    respondLoan,
+    sendEmoji,
     kickFromSeat,
     hostMuteSpectator,
     addBot,
@@ -449,5 +646,15 @@ export function useSocket(): UseSocketReturn {
     declareZimo,
     declareSelfKong,
     sendChat,
+    adminLogin,
+    adminLogout,
+    adminKickSeat,
+    adminKickPlayer,
+    adminMutePlayer,
+    adminTransferHost,
+    adminSetStakes,
+    adminEndGame,
+    adminResetRoom,
+    adminBroadcast,
   };
 }

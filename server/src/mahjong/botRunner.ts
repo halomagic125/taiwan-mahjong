@@ -45,15 +45,16 @@ export class BotRunner {
     }
 
     for (const seat of SEAT_ORDER) {
-      const bot = this.room.getBotAtSeat(seat);
-      if (!bot || !bot.botDifficulty) {
+      const auto = this.room.getAutoPlaySeat(seat);
+      if (!auto) {
         this.clearSeat(seat);
         continue;
       }
 
-      // 嚴格防作弊：電腦僅能取得跟真人完全相同的單一視角 ClientGameState
+      const bot = auto.player;
+      // 嚴格防作弊：電腦與暫離代打皆僅能取得跟真人完全相同的單一視角 ClientGameState
       const view = engine.getClientState(seat);
-      const difficulty = bot.botDifficulty;
+      const difficulty = auto.difficulty;
 
       if (view.phase === 'finished') {
         this.clearSeat(seat);
