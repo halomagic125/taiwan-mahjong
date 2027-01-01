@@ -1,4 +1,4 @@
-import { Bot, Coins, Dices, Users } from 'lucide-react';
+import { Bot, Coins, Dices, Sparkles, UserPlus, Users } from 'lucide-react';
 import {
   BOT_DIFFICULTY_LABELS,
   SEAT_ORDER,
@@ -52,9 +52,11 @@ export function MahjongTable({
   onStartGame,
 }: MahjongTableProps) {
   const seatedCount = SEAT_ORDER.filter((key) => seats[key] !== null).length;
+  const firstEmptySeat = SEAT_ORDER.find((key) => seats[key] === null) ?? null;
   const isFull = seatedCount === 4;
   const canInteract = gameStatus !== 'playing';
   const viewerIsHost = Boolean(isAdmin || (myPlayerId && hostId && myPlayerId === hostId));
+  const needsToSit = Boolean(canInteract && !mySeat && !isFull);
 
   const renderSeat = (seatKey: SeatKey, compact = false) => {
     const occupant = seats[seatKey];
@@ -71,6 +73,8 @@ export function MahjongTable({
         viewerIsHost={viewerIsHost}
         isSpeaking={isSpeaking}
         canInteract={canInteract}
+        highlightSit={needsToSit}
+        showBotButtons={Boolean(mySeat)}
         compact={compact}
         onSit={onSit}
         onStand={onStand}
@@ -81,104 +85,183 @@ export function MahjongTable({
     );
   };
 
-  // 手機橫向專用：一屏 3 欄完整呈現 4 個座位＋底台＋補滿電腦＋開始遊戲（免捲動、零裁切）
+  /** 精簡版底台切換列（退居次要位置，絕不搶走主要按鈕焦點） */
+  const renderCompactStakes = (tight = false) => {
+    if (!canInteract) return null;
+    return (
+      <div className={`w-full border-t border-emerald-200/15 ${tight ? 'mt-1.5 pt-1.5' : 'mt-3 pt-2.5'}`}>
+        <div className="mb-1 flex items-center justify-between gap-1 px-0.5 text-[10px] text-stone-400">
+          <span className="inline-flex items-center gap-1 font-semibold">
+            <Coins className="h-3 w-3 text-amber-400/80" />
+            底／台
+          </span>
+          <span className="font-bold text-amber-200/85">起始底金 ${stakes.initialChips.toLocaleString()}</span>
+        </div>
+        <div className="grid grid-cols-3 gap-1">
+          {(['30_10', '300_100', '3000_1000'] as StakesPresetId[]).map((presetId) => {
+            const preset = STAKES_PRESETS[presetId];
+            const active = stakes.id === presetId;
+            return (
+              <button
+                key={presetId}
+                type="button"
+                onClick={() => onSetStakes(presetId)}
+                className={`rounded-lg border px-1 py-1 text-[10.5px] font-bold transition active:scale-95 ${
+                  active
+                    ? 'border-amber-400/80 bg-amber-400/20 text-amber-200'
+                    : 'border-stone-800 bg-stone-900/75 text-stone-400 hover:border-stone-600 hover:text-stone-200'
+                }`}
+              >
+                {preset.base}/{preset.tai}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    );
+  };
+
+  /** 中央動態步驟主控台：永遠只放大凸顯「當下最該按的那一步」 */
+  const renderCenterActionPanel = (tight = false) => {
+    // 步驟 3：已滿 4 人 → 巨型金色「開始遊戲」按鈕
+    if (isFull) {
+      return (
+        <div
+          className={`flex w-full flex-col items-center justify-center rounded-2xl border-2 border-amber-400/85 bg-stone-950/88 text-center shadow-2xl shadow-amber-500/25 ${
+            tight ? 'px-2.5 py-2' : 'max-w-[340px] px-4 py-4 sm:px-5 sm:py-5'
+          }`}
+        >
+          <span className="inline-flex items-center gap-1 rounded-full bg-amber-400/20 px-2.5 py-0.5 text-[11px] font-black text-amber-300">
+            <Sparkles className="h-3 w-3" />
+            已滿 4 人・準備開打！
+          </span>
+
+          {mySeat ? (
+            <button
+              type="button"
+              onClick={onStartGame}
+              className={`mt-2.5 flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-400 font-black text-stone-950 shadow-xl shadow-amber-500/40 ring-2 ring-yellow-200/80 transition hover:brightness-110 active:scale-95 ${
+                tight ? 'px-3 py-2.5 text-sm' : 'px-5 py-3.5 text-base sm:text-lg'
+              }`}
+            >
+              <Dices className={tight ? 'h-4 w-4' : 'h-5 w-5'} />
+              <span>開始遊戲（丟骰抓位）</span>
+            </button>
+          ) : (
+            <p className="mt-2 rounded-xl bg-stone-900/90 px-3 py-2 text-xs font-semibold text-amber-200">
+              您目前為觀戰者，等待桌上玩家點擊開始
+            </p>
+          )}
+
+          {renderCompactStakes(tight)}
+        </div>
+      );
+    }
+
+    // 步驟 1：尚未入座 → 巨型翠綠「立即入座」主按鈕（讓人第一眼就知道先按這裡！）
+    if (!mySeat) {
+      return (
+        <div
+          className={`flex w-full flex-col items-center justify-center rounded-2xl border-2 border-emerald-400/75 bg-stone-950/85 text-center shadow-2xl shadow-emerald-950/70 ${
+            tight ? 'px-2.5 py-2' : 'max-w-[340px] px-4 py-4 sm:px-5 sm:py-5'
+          }`}
+        >
+          <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-[11px] font-black text-emerald-300">
+            <Users className="h-3 w-3" />
+            <span>步驟 1：請先入座（目前 {seatedCount}/4 人）</span>
+          </div>
+
+          {firstEmptySeat && canInteract && (
+            <button
+              type="button"
+              onClick={() => onSit(firstEmptySeat)}
+              className={`mt-2.5 flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-emerald-400 via-emerald-300 to-teal-400 font-black text-stone-950 shadow-xl shadow-emerald-500/35 ring-2 ring-emerald-200/70 transition hover:brightness-110 active:scale-95 ${
+                tight ? 'px-3 py-2.5 text-sm' : 'px-5 py-3.5 text-base sm:text-lg'
+              }`}
+            >
+              <UserPlus className={tight ? 'h-4 w-4' : 'h-5 w-5 stroke-[2.5]'} />
+              <span>立即入座</span>
+            </button>
+          )}
+
+          {!tight && (
+            <p className="mt-1.5 text-[11px] text-emerald-100/70">
+              或直接點擊四周任一「點擊入座」空位
+            </p>
+          )}
+
+          {renderCompactStakes(tight)}
+        </div>
+      );
+    }
+
+    // 步驟 2：已入座但尚缺人 → 放大凸顯「一鍵補滿電腦」主操作區
+    return (
+      <div
+        className={`flex w-full flex-col items-center justify-center rounded-2xl border-2 border-amber-400/65 bg-stone-950/85 text-center shadow-2xl shadow-amber-950/50 ${
+          tight ? 'px-2.5 py-2' : 'max-w-[340px] px-4 py-4 sm:px-5 sm:py-5'
+        }`}
+      >
+        <div className="inline-flex items-center gap-1.5 rounded-full bg-amber-400/20 px-2.5 py-0.5 text-[11px] font-black text-amber-300">
+          <Bot className="h-3.5 w-3.5" />
+          <span>步驟 2：尚缺 {4 - seatedCount} 人・選擇電腦補位</span>
+        </div>
+
+        <p className={`mt-1 font-bold text-stone-200 ${tight ? 'text-[10.5px]' : 'text-xs'}`}>
+          等朋友入座，或按下方一鍵補滿電腦馬上開打
+        </p>
+
+        {canInteract && (
+          <div className={`grid w-full grid-cols-3 gap-1.5 ${tight ? 'mt-2' : 'mt-3 gap-2'}`}>
+            {(['weak', 'medium', 'strong'] as BotDifficulty[]).map((diff) => {
+              const isRec = diff === 'medium';
+              return (
+                <button
+                  key={diff}
+                  type="button"
+                  onClick={() => onFillBots(diff)}
+                  className={`flex flex-col items-center justify-center rounded-xl border-2 font-black shadow-lg transition active:scale-95 ${
+                    tight ? 'py-2 text-xs' : 'py-2.5 text-sm sm:py-3'
+                  } ${
+                    isRec
+                      ? 'border-sky-300 bg-gradient-to-b from-sky-400 to-sky-500 text-stone-950 shadow-sky-500/35 hover:brightness-110'
+                      : diff === 'weak'
+                        ? 'border-slate-500/80 bg-slate-800 text-slate-100 hover:border-slate-300 hover:bg-slate-700'
+                        : 'border-amber-400/80 bg-amber-950/90 text-amber-200 hover:border-amber-300 hover:bg-amber-900'
+                  }`}
+                >
+                  <span>{BOT_DIFFICULTY_LABELS[diff]}電腦</span>
+                  {!tight && (
+                    <span className={`text-[9.5px] font-bold ${isRec ? 'text-stone-900/85' : 'opacity-70'}`}>
+                      {diff === 'weak' ? '輕鬆打' : isRec ? '推薦' : '高手級'}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {renderCompactStakes(tight)}
+      </div>
+    );
+  };
+
+  // 手機橫向專用：一屏 3 欄完整呈現 4 個座位＋中央主控台（免捲動、零裁切）
   if (phoneLandscape) {
     return (
       <div className="flex h-full min-h-0 w-full items-center justify-center p-0.5">
         <div className="mahjong-wood-frame flex h-full w-full max-w-[820px] flex-col rounded-2xl p-1">
           <div className="mahjong-felt grid h-full min-h-0 flex-1 grid-cols-12 items-center gap-2 rounded-xl border border-amber-400/30 p-2">
-            {/* 左欄：北風位＋西風位 */}
+            {/* 左欄：西風位＋北風位 */}
             <div className="col-span-4 flex flex-col gap-1.5">
               {renderSeat('west', true)}
               {renderSeat('north', true)}
             </div>
 
-            {/* 中央控制盤：已入座、底台選擇、一鍵補滿電腦或開始遊戲 */}
-            <div
-              className={`col-span-4 flex flex-col items-center justify-center rounded-xl border px-2 py-2 text-center shadow-inner ${
-                isFull
-                  ? 'border-amber-400/75 bg-stone-950/85'
-                  : 'border-emerald-300/25 bg-stone-950/65'
-              }`}
-            >
-              <div className="mb-1 inline-flex items-center gap-1 rounded-full border border-emerald-400/30 bg-emerald-950/80 px-2 py-0.5 text-[10px] font-bold text-emerald-200">
-                <Users className="h-3 w-3 text-amber-300" />
-                <span>已入座 {seatedCount} / 4 人</span>
-              </div>
-
-              {canInteract && (
-                <div className="my-1 w-full rounded-lg border border-amber-400/25 bg-stone-900/80 p-1.5">
-                  <div className="mb-1 flex items-center justify-center gap-1 text-[9.5px] font-bold text-amber-300">
-                    <Coins className="h-2.5 w-2.5" />
-                    <span>底／台（起始 ${stakes.initialChips.toLocaleString()}）</span>
-                  </div>
-                  <div className="grid grid-cols-3 gap-1">
-                    {(['30_10', '300_100', '3000_1000'] as StakesPresetId[]).map((presetId) => {
-                      const preset = STAKES_PRESETS[presetId];
-                      const active = stakes.id === presetId;
-                      return (
-                        <button
-                          key={presetId}
-                          type="button"
-                          onClick={() => onSetStakes(presetId)}
-                          className={`rounded border px-0.5 py-0.5 text-[9px] font-black leading-tight transition active:scale-95 ${
-                            active
-                              ? 'border-amber-300 bg-amber-400 text-stone-950'
-                              : 'border-stone-700 bg-stone-800 text-stone-300'
-                          }`}
-                        >
-                          <div>{preset.base}/{preset.tai}</div>
-                          <div className="text-[8px] font-bold opacity-80">
-                            ${(preset.initialChips / 1000).toLocaleString()}K
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
-              {isFull ? (
-                mySeat ? (
-                  <button
-                    type="button"
-                    onClick={onStartGame}
-                    className="mt-1.5 flex w-full items-center justify-center gap-1 rounded-xl bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-500 px-2 py-2 text-xs font-black text-stone-950 shadow-lg active:scale-95"
-                  >
-                    <Dices className="h-3.5 w-3.5" />
-                    <span>開始遊戲（丟骰抓位）</span>
-                  </button>
-                ) : (
-                  <p className="mt-1 text-[10px] text-amber-200">已滿 4 人，等待桌上開打</p>
-                )
-              ) : (
-                canInteract && (
-                  <div className="mt-1 w-full border-t border-emerald-200/15 pt-1.5">
-                    <div className="mb-1 flex items-center justify-center gap-1 text-[9.5px] font-semibold text-emerald-200">
-                      <Bot className="h-3 w-3 text-amber-300" />
-                      <span>一鍵補滿電腦</span>
-                    </div>
-                    <div className="grid grid-cols-3 gap-1">
-                      {(['weak', 'medium', 'strong'] as BotDifficulty[]).map((diff) => (
-                        <button
-                          key={diff}
-                          type="button"
-                          onClick={() => onFillBots(diff)}
-                          className={`rounded border py-1 text-[10px] font-bold transition active:scale-95 ${
-                            diff === 'weak'
-                              ? 'border-slate-500/60 bg-slate-800 text-slate-200'
-                              : diff === 'medium'
-                                ? 'border-sky-500/60 bg-sky-950 text-sky-200'
-                                : 'border-amber-500/70 bg-amber-950 text-amber-200'
-                          }`}
-                        >
-                          {BOT_DIFFICULTY_LABELS[diff]}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )
-              )}
+            {/* 中央主控台 */}
+            <div className="col-span-4 flex items-center justify-center">
+              {renderCenterActionPanel(true)}
             </div>
 
             {/* 右欄：南風位＋東風位 */}
@@ -193,14 +276,14 @@ export function MahjongTable({
   }
 
   return (
-    <div className="flex w-full flex-col items-center justify-center px-1 py-0.5 sm:px-4 sm:py-5">
-      {/* 經典麻將桌容器：手機直向採 2x2 精簡座位＋中央控制盤，一頁完整看到四家與所有按鈕免捲動 */}
-      <div className="mahjong-wood-frame relative w-full max-w-[680px] rounded-2xl p-1.5 sm:rounded-[2.5rem] sm:p-4">
-        <div className="mahjong-felt relative flex flex-col justify-between gap-2 rounded-xl border-2 border-amber-400/25 p-2 sm:min-h-[540px] sm:gap-0 sm:rounded-[2rem] sm:p-6">
+    <div className="flex w-full flex-col items-center justify-center px-1 py-0.5 sm:px-4 sm:py-3">
+      {/* 放大桌機牌桌視野（max-w-820px），讓角色頭像與下一步重點按鈕一目了然 */}
+      <div className="mahjong-wood-frame relative w-full max-w-[820px] rounded-2xl p-1.5 sm:rounded-[2.5rem] sm:p-4">
+        <div className="mahjong-felt relative flex flex-col justify-between gap-2 rounded-xl border-2 border-amber-400/25 p-2 sm:min-h-[580px] sm:gap-0 sm:rounded-[2rem] sm:p-6">
           {/* 桌面內框裝飾線 */}
           <div className="pointer-events-none absolute inset-2 rounded-lg border border-emerald-200/10 sm:inset-4 sm:rounded-[1.5rem]" />
 
-          {/* 手機直向專用：上排 西風位＋北風位（一頁全覽不裁切） */}
+          {/* 手機直向專用：上排 西風位＋北風位 */}
           <div className="relative z-10 grid w-full grid-cols-2 gap-1.5 sm:hidden">
             {renderSeat('west', true)}
             {renderSeat('north', true)}
@@ -209,116 +292,13 @@ export function MahjongTable({
           {/* 桌機上方座位：西風位 */}
           <div className="relative z-10 hidden justify-center sm:flex">{renderSeat('west')}</div>
 
-          {/* 中列：左北風位 + 中央牌桌狀態 + 右南風位 */}
-          <div className="relative z-10 flex flex-col items-center justify-between gap-2 sm:my-4 sm:flex-row sm:gap-3">
+          {/* 中列：左北風位 + 中央主控台 + 右南風位 */}
+          <div className="relative z-10 flex flex-col items-center justify-between gap-2 sm:my-4 sm:flex-row sm:gap-4">
             {/* 桌面版左側：北風位 */}
             <div className="hidden sm:block">{renderSeat('north')}</div>
 
-            {/* 桌面中央控制盤 */}
-            <div
-              className={`flex w-full max-w-[320px] flex-col items-center justify-center rounded-2xl border px-3 py-2.5 text-center shadow-inner transition-all sm:min-h-[190px] sm:max-w-[290px] sm:px-3.5 sm:py-3.5 ${
-                isFull
-                  ? 'border-amber-400/70 bg-stone-950/80 shadow-amber-500/20'
-                  : 'border-emerald-300/20 bg-stone-950/60'
-              }`}
-            >
-              <div className="mb-1 inline-flex items-center gap-1.5 rounded-full border border-emerald-400/30 bg-emerald-950/80 px-3 py-0.5 text-xs font-black text-emerald-200 sm:mb-1.5">
-                <Users className="h-3.5 w-3.5 text-amber-300" />
-                <span>已入座 {seatedCount} / 4 人</span>
-              </div>
-
-              {/* 底與台選擇器（開局前皆可調整） */}
-              {canInteract && (
-                <div className="my-1 w-full rounded-xl border border-amber-400/25 bg-stone-900/75 p-1.5 sm:my-1.5 sm:p-2">
-                  <div className="mb-1 flex items-center justify-center gap-1 text-[11px] font-black text-amber-300 sm:text-[10px]">
-                    <Coins className="h-3 w-3" />
-                    <span>選擇底／台（起始 ${stakes.initialChips.toLocaleString()}）</span>
-                  </div>
-                  <div className="grid grid-cols-3 gap-1">
-                    {(['30_10', '300_100', '3000_1000'] as StakesPresetId[]).map((presetId) => {
-                      const preset = STAKES_PRESETS[presetId];
-                      const active = stakes.id === presetId;
-                      return (
-                        <button
-                          key={presetId}
-                          type="button"
-                          onClick={() => onSetStakes(presetId)}
-                          className={`rounded-lg border px-1 py-1 text-[11px] font-black leading-tight transition active:scale-95 sm:text-[10px] ${
-                            active
-                              ? 'border-amber-300 bg-amber-400 text-stone-950 shadow'
-                              : 'border-stone-700 bg-stone-800/90 text-stone-300 hover:border-amber-400/50 hover:text-amber-100'
-                          }`}
-                        >
-                          <div>{preset.base}/{preset.tai}</div>
-                          <div className="text-[9px] font-bold opacity-80">
-                            起 ${preset.initialChips.toLocaleString()}
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
-              {isFull ? (
-                <>
-                  <p className="mt-0.5 text-sm font-black tracking-wide text-amber-300 sm:mt-1 sm:text-base">
-                    已滿 4 人，準備開打！
-                  </p>
-                  <p className="text-[10px] text-emerald-200/75">
-                    東南西北四風圈・{stakes.label}
-                  </p>
-                  {mySeat ? (
-                    <button
-                      type="button"
-                      onClick={onStartGame}
-                      className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-500 px-4 py-2 text-sm font-black text-stone-950 shadow-lg shadow-amber-500/30 transition hover:brightness-110 active:scale-95 sm:mt-2.5 sm:py-2.5"
-                    >
-                      <Dices className="h-4 w-4" />
-                      <span>開始遊戲（丟骰抓位）</span>
-                    </button>
-                  ) : (
-                    <p className="mt-1.5 rounded-lg bg-stone-900/80 px-3 py-1 text-xs text-stone-300">
-                      您目前為觀戰者，等待桌上玩家點擊開始遊戲
-                    </p>
-                  )}
-                </>
-              ) : (
-                <>
-                  <p className="text-[11px] leading-snug text-emerald-100/80 sm:mt-0.5 sm:text-xs">
-                    {mySeat
-                      ? `尚缺 ${4 - seatedCount} 位，可邀好友或補滿電腦`
-                      : '點擊空位入座（開局後會丟骰子抓位）'}
-                  </p>
-                  {canInteract && (
-                    <div className="mt-1.5 w-full border-t border-emerald-200/15 pt-1.5 sm:mt-2 sm:pt-2">
-                      <div className="mb-1 flex items-center justify-center gap-1 text-[10px] font-semibold text-emerald-200/90">
-                        <Bot className="h-3 w-3 text-amber-300" />
-                        <span>一鍵補滿電腦（不作弊）</span>
-                      </div>
-                      <div className="grid grid-cols-3 gap-1.5">
-                        {(['weak', 'medium', 'strong'] as BotDifficulty[]).map((diff) => (
-                          <button
-                            key={diff}
-                            type="button"
-                            onClick={() => onFillBots(diff)}
-                            className={`rounded-lg border px-1.5 py-1 text-xs font-bold transition active:scale-95 ${
-                              diff === 'weak'
-                                ? 'border-slate-500/60 bg-slate-800/90 text-slate-200 hover:bg-slate-700'
-                                : diff === 'medium'
-                                  ? 'border-sky-500/60 bg-sky-950/90 text-sky-200 hover:bg-sky-800'
-                                  : 'border-amber-500/70 bg-amber-950/90 text-amber-200 hover:bg-amber-800'
-                            }`}
-                          >
-                            {BOT_DIFFICULTY_LABELS[diff]}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </>
-              )}
-            </div>
+            {/* 中央動態焦點主控台 */}
+            {renderCenterActionPanel(false)}
 
             {/* 桌面版右側：南風位 */}
             <div className="hidden sm:block">{renderSeat('south')}</div>

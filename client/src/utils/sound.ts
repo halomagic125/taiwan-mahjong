@@ -260,24 +260,77 @@ export function playTingSound(): void {
   });
 }
 
-/** 玩家發送牌桌互動 Emoji 時的輕快彈跳音效 */
-export function playEmojiSound(): void {
+/** 玩家發送牌桌互動 Sticker 時依情緒播放生動漫畫音效 */
+export function playEmojiSound(mood: 'rage' | 'laugh' | 'hungry' | 'joy' | 'default' = 'default'): void {
   const ctx = getAudioContext();
   if (!ctx) return;
   const now = ctx.currentTime;
+
+  if (mood === 'rage') {
+    // 翻桌暴怒：低沉砸桌＋急促下滑震動
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(240, now);
+    osc.frequency.exponentialRampToValueAtTime(75, now + 0.22);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.18, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.26);
+    return;
+  }
+
+  if (mood === 'laugh') {
+    // 哈哈爆笑：三連跳躍輕快笑聲節奏
+    [520, 660, 820].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      const t = now + idx * 0.08;
+      osc.frequency.setValueAtTime(freq, t);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.25, t + 0.06);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.14, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.075);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.08);
+    });
+    return;
+  }
+
+  if (mood === 'hungry') {
+    // 委屈餓扁：下滑滑音
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(480, now);
+    osc.frequency.exponentialRampToValueAtTime(240, now + 0.2);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.14, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.24);
+    return;
+  }
+
+  // 開心／預設彈跳啵一聲
   const osc = ctx.createOscillator();
   osc.type = 'sine';
   osc.frequency.setValueAtTime(520, now);
-  osc.frequency.exponentialRampToValueAtTime(1040, now + 0.09);
+  osc.frequency.exponentialRampToValueAtTime(1080, now + 0.1);
 
   const gain = ctx.createGain();
-  gain.gain.setValueAtTime(0.14, now);
-  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+  gain.gain.setValueAtTime(0.15, now);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
 
   osc.connect(gain);
   gain.connect(ctx.destination);
   osc.start(now);
-  osc.stop(now + 0.16);
+  osc.stop(now + 0.17);
 }
 
 export function playGameEventSound(eventType: GameEventType): void {

@@ -155,41 +155,45 @@ export function TileWallCounter({ playableRemaining, wallRemaining, compact = fa
 
   return (
     <div
-      className={`flex w-full flex-col gap-1.5 rounded-xl border shadow-md transition-colors ${badgeTone} ${
-        compact ? 'px-2 py-1.5' : 'px-2.5 py-2'
+      className={`flex w-full flex-col gap-1 rounded-xl border shadow-md transition-colors ${badgeTone} ${
+        compact ? 'px-2 py-1.5' : 'px-2.5 py-1.5 lg:px-3 lg:py-1.5'
       }`}
       title={`可摸剩 ${clampedPlayable} 張，最後 ${deadCount} 張（8 墩）為海底保留流局牆`}
     >
       {/* 上排：大字剩餘可摸張數＋色塊圖例 */}
       <div className="flex flex-wrap items-center justify-between gap-1.5 leading-none">
-        <div className="flex items-baseline gap-1">
-          <span className="text-[10px] font-bold opacity-85">{isCritical ? '🔥 海底剩' : '可摸剩'}</span>
+        <div className="flex items-baseline gap-1.5">
+          <span className={compact ? 'text-[10px] font-bold opacity-85' : 'text-xs font-bold opacity-90 lg:text-sm'}>
+            {isCritical ? '🔥 海底剩' : '可摸剩'}
+          </span>
           <span
             key={`num-${pulseId}-${clampedPlayable}`}
             className={`count-bump-anim inline-block font-black tabular-nums ${numberTone} ${
-              compact ? 'text-base' : 'text-xl'
+              compact ? 'text-base' : 'text-2xl lg:text-3xl'
             }`}
           >
             {clampedPlayable}
           </span>
-          <span className="text-[10px] font-bold opacity-85">張</span>
+          <span className={compact ? 'text-[10px] font-bold opacity-85' : 'text-xs font-bold opacity-90 lg:text-sm'}>
+            張
+          </span>
         </div>
 
-        <div className="flex items-center gap-2 text-[9px] font-bold">
+        <div className={`flex items-center gap-2 font-bold ${compact ? 'text-[9px]' : 'text-[11px] lg:text-xs'}`}>
           <span className="inline-flex items-center gap-1 text-emerald-300">
-            <span className="h-2 w-2 rounded-[2px] bg-emerald-400" />
+            <span className={compact ? 'h-2 w-2 rounded-[2px] bg-emerald-400' : 'h-2.5 w-2.5 rounded-[2px] bg-emerald-400 lg:h-3 lg:w-3'} />
             可摸
           </span>
           <span className="inline-flex items-center gap-1 text-rose-300">
-            <span className="h-2 w-2 rounded-[2px] border border-amber-300 bg-rose-600" />
+            <span className={compact ? 'h-2 w-2 rounded-[2px] border border-amber-300 bg-rose-600' : 'h-2.5 w-2.5 rounded-[2px] border border-amber-300 bg-rose-600 lg:h-3 lg:w-3'} />
             留底16張
           </span>
         </div>
       </div>
 
-      {/* 下排：1:1 真實逐張減少的 40 墩（80 張）牌牆圖示＋抽牌彈飛微動畫 */}
-      <div className="relative w-full">
-        <svg viewBox="0 0 212 54" className="h-auto w-full" aria-label="麻將剩餘牌牆">
+      {/* 下排：1:1 真實逐張減少的 40 墩（80 張）牌牆圖示（限制最大高度，避免在寬螢幕撐出垂直捲軸） */}
+      <div className="relative mx-auto w-full max-w-[240px]">
+        <svg viewBox="0 0 212 54" className="h-auto max-h-[54px] w-full" aria-label="麻將剩餘牌牆">
           {renderWallRow(0)}
           {renderWallRow(1)}
         </svg>

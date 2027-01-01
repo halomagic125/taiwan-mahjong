@@ -4,7 +4,7 @@ import { DragonSvg, FlowerSvg, TiaoSvg, TongSvg } from './TileArtwork';
 interface MahjongTileProps {
   tile?: Tile;
   faceDown?: boolean;
-  size?: 'xs' | 'sm' | 'hand';
+  size?: 'xs' | 'meld' | 'sm' | 'hand';
   selected?: boolean;
   highlighted?: boolean;
   flowerGlow?: boolean;
@@ -17,16 +17,20 @@ interface MahjongTileProps {
 
 const CN_RANK = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
 
-function getSizeClasses(size: 'xs' | 'sm' | 'hand'): string {
+function getSizeClasses(size: 'xs' | 'meld' | 'sm' | 'hand'): string {
+  if (size === 'meld') {
+    // 副露專用精巧尺寸：桌機版清晰易讀，同時讓左右兩家一排可並排顯示 2 組吃碰槓（4 組只需 2 排絕不爆高捲動）
+    return 'mj-tile-xs h-[25px] w-[18px] rounded-[3px] text-[9px] border-b min-[390px]:h-[27px] min-[390px]:w-[19px] sm:h-8 sm:w-[24px] sm:rounded sm:text-[11px] sm:border-b-2 lg:h-[34px] lg:w-[25px] lg:rounded lg:text-[11px] xl:h-[37px] xl:w-[27px] xl:text-xs 2xl:h-[40px] 2xl:w-[29px] 2xl:text-[13px]';
+  }
   if (size === 'xs') {
-    // 手機版縮小他家打出的牌河與副露，桌機版精準比例讓四家牌河與 4 組副露一屏全可見
-    return 'mj-tile-xs h-[26px] w-[19px] rounded-[3px] text-[9px] border-b min-[390px]:h-[28px] min-[390px]:w-[20px] sm:h-9 sm:w-[27px] sm:rounded sm:text-[11px] sm:border-b-2 lg:h-10 lg:w-[30px]';
+    // 牌河與花牌：手機版維持精巧不爆版；桌機版清晰放大，並可於單頁內完整容納多排牌河
+    return 'mj-tile-xs h-[26px] w-[19px] rounded-[3px] text-[9px] border-b min-[390px]:h-[28px] min-[390px]:w-[20px] sm:h-9 sm:w-[27px] sm:rounded sm:text-xs sm:border-b-2 lg:h-[40px] lg:w-[30px] lg:rounded-md lg:text-xs xl:h-[44px] xl:w-[33px] xl:text-sm 2xl:h-[46px] 2xl:w-[35px] 2xl:text-[15px]';
   }
   if (size === 'sm') {
-    return 'mj-tile-sm h-11 w-8 rounded-md text-xs border-b-[3px] sm:h-14 sm:w-10 sm:text-sm';
+    return 'mj-tile-sm h-11 w-8 rounded-md text-xs border-b-[3px] sm:h-14 sm:w-11 sm:text-base lg:h-[60px] lg:w-[45px] lg:text-lg';
   }
-  // 自己手牌：桌機大而清晰且不擠壓上方四方牌河；手機透過 hand-cq 精算永不突出
-  return 'mj-tile-hand h-[58px] w-[35px] rounded-md text-[15px] border-b-[4px] min-[375px]:h-[62px] min-[375px]:w-[37px] min-[375px]:text-[16px] min-[390px]:h-[66px] min-[390px]:w-[39px] min-[390px]:text-[17px] min-[412px]:h-[70px] min-[412px]:w-[41px] min-[412px]:text-[18px] min-[430px]:h-[72px] min-[430px]:w-[43px] min-[430px]:text-[19px] sm:h-[70px] sm:w-[49px] sm:rounded-lg sm:text-base sm:border-b-4 lg:h-[76px] lg:w-[53px] lg:text-lg';
+  // 自己手牌：手機透過 hand-cq 精算單排永不突出；桌機清晰大方，確保整桌 100% 一屏免捲動
+  return 'mj-tile-hand h-[58px] w-[35px] rounded-md text-[15px] border-b-[4px] min-[375px]:h-[62px] min-[375px]:w-[37px] min-[375px]:text-[16px] min-[390px]:h-[66px] min-[390px]:w-[39px] min-[390px]:text-[17px] min-[412px]:h-[70px] min-[412px]:w-[41px] min-[412px]:text-[18px] min-[430px]:h-[72px] min-[430px]:w-[43px] min-[430px]:text-[19px] sm:h-[68px] sm:w-[47px] sm:rounded-lg sm:text-lg sm:border-b-4 lg:h-[74px] lg:w-[51px] lg:text-xl xl:h-[80px] xl:w-[55px] xl:text-2xl 2xl:h-[84px] 2xl:w-[58px] 2xl:rounded-xl 2xl:text-[24px] 2xl:border-b-[5px]';
 }
 
 export function MahjongTile({

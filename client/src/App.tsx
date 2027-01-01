@@ -937,7 +937,7 @@ export function App() {
                   inVoiceTotalCount={inVoiceTotalCount}
                   voiceError={voiceError}
                   audioBlocked={audioBlocked}
-                  compact={isPlayingBoard}
+                  compact
                   onJoinVoice={joinVoice}
                   onLeaveVoice={leaveVoice}
                   onToggleMute={toggleMute}
