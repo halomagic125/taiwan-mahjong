@@ -1,4 +1,4 @@
-import { Bot } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { getCharacterAvatar } from '../utils/avatars';
 
 interface AvatarPortraitProps {
@@ -6,51 +6,92 @@ interface AvatarPortraitProps {
   nickname?: string;
   avatarColor?: string;
   isBot?: boolean;
+  /** 'circle' 用於牌桌與頂部圓形頭像；'card' 用於選角畫面的半身立繪卡片 */
+  shape?: 'circle' | 'card';
   className?: string;
 }
 
 /**
- * 12 位客製化風格角色 SVG 半身頭像元件（涵蓋辣妹、高冷美女、性感爆乳御姐、帥哥）
- * 零外部圖片依賴、極速載入、支援任意尺寸縮放
+ * 18 位真人質感角色頭像元件（涵蓋辣妹、高冷美女、性感辣美、斯文／陽光帥哥、爆肌猛男）
+ * 支援真人玩家與補位電腦皆顯示高畫質人物肖像；若圖片載入失敗則自動退回立體漸層插畫
  */
 export function AvatarPortrait({
   avatarId,
   nickname,
-  avatarColor = '#059669',
   isBot = false,
+  shape = 'circle',
   className = 'h-12 w-12',
 }: AvatarPortraitProps) {
-  if (isBot) {
-    return (
-      <div
-        style={{ backgroundColor: avatarColor }}
-        className={`${className} inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full text-white shadow-md`}
-      >
-        <Bot className="h-[58%] w-[58%]" />
-      </div>
-    );
-  }
-
   const char = getCharacterAvatar(avatarId);
   const gradId = `av_bg_${char.id}`;
+  const skinGradId = `av_skin_${char.id}`;
+  const hairGradId = `av_hair_${char.id}`;
+  const outfitGradId = `av_outfit_${char.id}`;
+  const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [char.imageUrl]);
+
+  const showPhoto = Boolean(char.imageUrl) && !imgFailed;
+
+  const titleText = nickname
+    ? `${nickname}${isBot ? '（電腦代打角色）' : ''}（${char.title}・${char.name}）`
+    : `${char.title}・${char.name}`;
+
+  const radiusClass = shape === 'card' ? 'rounded-xl' : 'rounded-full';
 
   return (
     <div
-      title={nickname ? `${nickname}（${char.title}・${char.name}）` : `${char.title}・${char.name}`}
-      className={`${className} relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full shadow-md`}
+      title={titleText}
+      style={{
+        background: `linear-gradient(135deg, ${char.bgGradient[0]}, ${char.bgGradient[1]})`,
+      }}
+      className={`${className} relative inline-flex shrink-0 items-center justify-center overflow-hidden ${radiusClass} shadow-md shadow-black/50`}
     >
-      <svg viewBox="0 0 100 100" className="h-full w-full">
+      {showPhoto ? (
+        <>
+          <img
+            src={char.imageUrl}
+            alt={titleText}
+            loading="lazy"
+            decoding="async"
+            draggable={false}
+            onError={() => setImgFailed(true)}
+            className="h-full w-full select-none object-cover object-top"
+          />
+          {/* 微光立體質感內框 */}
+          <span className={`pointer-events-none absolute inset-0 ${radiusClass} ring-1 ring-inset ring-white/25`} />
+        </>
+      ) : (
+        <svg viewBox="0 0 100 100" className="h-full w-full">
         <defs>
-          <linearGradient id={gradId} x1="0%" y1="0%" x2="100%" y2="100%">
+          <radialGradient id={gradId} cx="32%" cy="24%" r="80%">
             <stop offset="0%" stopColor={char.bgGradient[0]} />
             <stop offset="100%" stopColor={char.bgGradient[1]} />
+          </radialGradient>
+          <radialGradient id={skinGradId} cx="42%" cy="35%" r="65%">
+            <stop offset="0%" stopColor="#fff3e8" />
+            <stop offset="55%" stopColor={char.skin} />
+            <stop offset="100%" stopColor="#c9977a" />
+          </radialGradient>
+          <linearGradient id={hairGradId} x1="20%" y1="0%" x2="80%" y2="100%">
+            <stop offset="0%" stopColor={char.hairHighlight} />
+            <stop offset="40%" stopColor={char.hair} />
+            <stop offset="100%" stopColor="#09090b" />
+          </linearGradient>
+          <linearGradient id={outfitGradId} x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor={char.outfit} />
+            <stop offset="100%" stopColor="#09090b" />
           </linearGradient>
         </defs>
 
-        {/* 背景漸層與柔光 */}
+        {/* 背景漸層與景深柔光散景 */}
         <rect width="100" height="100" fill={`url(#${gradId})`} />
-        <circle cx="24" cy="22" r="24" fill="#ffffff" fillOpacity="0.1" />
-        <circle cx="84" cy="82" r="28" fill="#000000" fillOpacity="0.15" />
+        <circle cx="20" cy="22" r="18" fill="#ffffff" fillOpacity="0.14" />
+        <circle cx="82" cy="26" r="12" fill={char.outfitAccent} fillOpacity="0.18" />
+        <circle cx="84" cy="82" r="28" fill="#000000" fillOpacity="0.28" />
+        <circle cx="16" cy="74" r="9" fill="#ffffff" fillOpacity="0.08" />
 
         {/* 後層頭髮 */}
         {char.gender === 'female' && char.hairStyle === 'wavy' && (
@@ -94,12 +135,42 @@ export function AvatarPortrait({
           <path d="M24 44 L19 74 L30 68 L70 68 L81 74 L76 44 Z" fill={char.hair} />
         )}
 
-        {/* 頸部與肩膀身體 */}
-        <rect x="43" y="61" width="14" height="14" rx="5" fill={char.skin} />
-        {char.gender === 'male' ? (
+        {/* 頸部與肩膀身體（立體漸層陰影） */}
+        <rect x="43" y="61" width="14" height="14" rx="5" fill={`url(#${skinGradId})`} />
+        <ellipse cx="50" cy="66" rx="7.5" ry="3.5" fill="#000000" fillOpacity="0.18" />
+        {char.gender === 'male' && char.muscular ? (
           <>
-            <path d="M12 100 C14 78, 28 71, 50 71 C72 71, 86 78, 88 100 Z" fill={char.outfit} />
-            <path d="M40 71 L50 86 L60 71 Z" fill="#f8fafc" />
+            {/* 爆肌猛男：寬厚斜方肌、立體胸肌與健美手臂線條 */}
+            <path d="M5 100 C7 73, 24 67, 50 67 C76 67, 93 73, 95 100 Z" fill={`url(#${skinGradId})`} />
+            {/* 立體胸大肌與中線陰影 */}
+            <path
+              d="M24 89 Q37 95 49 87 M51 87 Q63 95 76 89 M50 75 L50 96"
+              fill="none"
+              stroke="#7c4a32"
+              strokeOpacity="0.45"
+              strokeWidth="1.9"
+              strokeLinecap="round"
+            />
+            {/* 三角肌與胸肌高光 */}
+            <ellipse cx="36" cy="83" rx="9" ry="4.5" fill="#ffffff" fillOpacity="0.16" />
+            <ellipse cx="64" cy="83" rx="9" ry="4.5" fill="#ffffff" fillOpacity="0.16" />
+            <ellipse cx="16" cy="84" rx="6" ry="9" fill="#ffffff" fillOpacity="0.1" />
+            <ellipse cx="84" cy="84" rx="6" ry="9" fill="#ffffff" fillOpacity="0.1" />
+            {/* 低挖背健身背心邊條（依角色區分） */}
+            {char.id !== 'muscle_2' && (
+              <path
+                d="M27 100 L31 72 L37 72 L40 88 L50 91 L60 88 L63 72 L69 72 L73 100 Z"
+                fill={`url(#${outfitGradId})`}
+                fillOpacity="0.92"
+              />
+            )}
+          </>
+        ) : char.gender === 'male' ? (
+          <>
+            <path d="M12 100 C14 78, 28 71, 50 71 C72 71, 86 78, 88 100 Z" fill={`url(#${outfitGradId})`} />
+            <path d="M39 71 L50 87 L61 71 Z" fill="#f8fafc" />
+            <path d="M33 73 L46 89 L42 94 L29 77 Z" fill="#ffffff" fillOpacity="0.08" />
+            <path d="M67 73 L54 89 L58 94 L71 77 Z" fill="#ffffff" fillOpacity="0.08" />
             {char.accessory === 'tie' && (
               <path d="M48 74 L52 74 L53 96 L50 100 L47 96 Z" fill={char.outfitAccent} />
             )}
@@ -109,12 +180,20 @@ export function AvatarPortrait({
           </>
         ) : char.curvy ? (
           <>
-            {/* 性感豐滿御姐肩胸與深 V 禮服／旗袍剪影 */}
-            <path d="M14 100 C16 78, 30 72, 50 72 C70 72, 84 78, 86 100 Z" fill={char.skin} />
+            {/* 性感火辣／薄紗若隱若現御姐肩胸與深 V 禮服剪影 */}
+            <path d="M14 100 C16 78, 30 72, 50 72 C70 72, 84 78, 86 100 Z" fill={`url(#${skinGradId})`} />
+            {char.sheer && (
+              <path
+                d="M14 100 C16 78, 30 72, 50 72 C70 72, 84 78, 86 100 Z"
+                fill="#18181b"
+                fillOpacity="0.32"
+              />
+            )}
             {/* 豐滿立體胸型高光與深 V 華麗剪裁 */}
             <path
               d="M15 100 C16 83, 27 77, 38 78 L50 93 L62 78 C73 77, 84 83, 85 100 Z"
               fill={char.outfit}
+              fillOpacity={char.sheer ? '0.72' : '1'}
             />
             <path
               d="M38 78 Q44 88 50 93 Q56 88 62 78"
@@ -175,15 +254,16 @@ export function AvatarPortrait({
         )}
         {char.accessory === 'stud' && <circle cx="27.5" cy="51.5" r="1.7" fill="#e0f2fe" />}
 
-        {/* 臉部輪廓 */}
+        {/* 臉部輪廓（立體球面光影） */}
         <path
           d={
             char.gender === 'male'
               ? 'M29 36 C29 22, 71 22, 71 36 L70 50 C70 61, 59 68, 50 68 C41 68, 30 61, 30 50 Z'
               : 'M30 37 C30 22, 70 22, 70 37 C70 53, 61 66, 50 67 C39 66, 30 53, 30 37 Z'
           }
-          fill={char.skin}
+          fill={`url(#${skinGradId})`}
         />
+        <ellipse cx="44" cy="40" rx="10" ry="6" fill="#ffffff" fillOpacity="0.14" />
 
         {/* 腮紅（女性角色柔美點綴） */}
         {char.gender === 'female' && (
@@ -262,25 +342,26 @@ export function AvatarPortrait({
           </g>
         )}
 
-        {/* 前層瀏海與髮絲高光 */}
+        {/* 前層瀏海與髮絲立體高光 */}
         {char.gender === 'male' ? (
           <>
             <path
               d="M27 39 C26 18, 40 12, 52 12 C67 12, 74 20, 73 39 C68 29, 60 26, 52 33 C45 25, 34 28, 27 39 Z"
-              fill={char.hair}
+              fill={`url(#${hairGradId})`}
             />
-            <path d="M37 19 Q50 15 63 20" fill="none" stroke={char.hairHighlight} strokeWidth="2" strokeOpacity="0.45" strokeLinecap="round" />
+            <path d="M36 18 Q50 13.5 64 19" fill="none" stroke={char.hairHighlight} strokeWidth="2.4" strokeOpacity="0.65" strokeLinecap="round" />
           </>
         ) : (
           <>
             <path
               d="M26 42 C25 18, 38 11, 50 11 C62 11, 75 18, 74 42 C68 30, 58 25, 50 32 C42 25, 32 30, 26 42 Z"
-              fill={char.hair}
+              fill={`url(#${hairGradId})`}
             />
-            <path d="M36 20 Q50 15 64 20" fill="none" stroke={char.hairHighlight} strokeWidth="2.4" strokeOpacity="0.55" strokeLinecap="round" />
+            <path d="M36 20 Q50 15 64 20" fill="none" stroke={char.hairHighlight} strokeWidth="2.4" strokeOpacity="0.65" strokeLinecap="round" />
           </>
         )}
       </svg>
+      )}
     </div>
   );
 }

@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import {
   AdminRoomDetail,
   BOT_DIFFICULTY_LABELS,
+  CHARACTER_PRESETS,
   ChatMessage,
   GameStatus,
   PlayerInfo,
@@ -14,6 +15,7 @@ import {
   STAKES_PRESETS,
   SeatKey,
   type BotDifficulty,
+  type CharacterPreset,
   type StakesConfig,
   type StakesPresetId,
 } from './types.js';
@@ -30,18 +32,6 @@ const AVATAR_COLORS = [
   '#4f46e5', // indigo
   '#65a30d', // lime
 ];
-
-const BOT_NAMES: Record<BotDifficulty, string[]> = {
-  weak: ['菜鳥阿呆', '萌新小花', '隨緣阿寶', '摸魚小弟'],
-  medium: ['牌友阿明', '穩健小美', '巷口老王', '麻將阿傑'],
-  strong: ['雀神阿豪', '聽牌大師', '清一色宗師', '牌桌軍師'],
-};
-
-const BOT_COLORS: Record<BotDifficulty, string> = {
-  weak: '#475569',
-  medium: '#0284c7',
-  strong: '#b45309',
-};
 
 const MAX_MESSAGES = 140;
 const LOBBY_SEATED_GRACE_MS = 20_000;
@@ -108,6 +98,32 @@ export class RoomState {
       }
     }
     return crypto.randomUUID();
+  }
+
+  /** 為補位／代打電腦挑選房內尚未被使用的角色（頭像與人物名稱皆不重複） */
+  private pickUnusedCharacter(extraUsedIds?: Set<string>, extraUsedNames?: Set<string>): {
+    preset: CharacterPreset;
+    nickname: string;
+  } {
+    const usedIds = new Set<string>(extraUsedIds);
+    const usedNames = new Set<string>(extraUsedNames);
+    for (const p of this.players.values()) {
+      if (p.avatarId) usedIds.add(p.avatarId);
+      usedNames.add(p.nickname);
+    }
+
+    const unusedPresets = CHARACTER_PRESETS.filter((c) => !usedIds.has(c.id));
+    const pool = unusedPresets.length > 0 ? unusedPresets : CHARACTER_PRESETS;
+    const preset = pool[Math.floor(Math.random() * pool.length)];
+
+    let nickname = preset.name;
+    if (usedNames.has(nickname)) {
+      nickname = `${preset.title}・${preset.name}`.slice(0, 16);
+    }
+    if (usedNames.has(nickname)) {
+      nickname = `${preset.name}_${Math.floor(10 + Math.random() * 90)}`;
+    }
+    return { preset, nickname };
   }
 
   private clearGraceTimer(sessionId: string): void {
@@ -238,7 +254,7 @@ export class RoomState {
       socketId,
       nickname,
       avatarColor,
-      avatarId: avatarId ?? 'hot_1',
+      avatarId: avatarId ?? 'manni',
       seat: null,
       isConnected: true,
       isAway: false,
@@ -475,11 +491,13 @@ export class RoomState {
 
     // 尚有其他真人在打：安排中級代打電腦接手原座位與手牌，原玩家轉為觀戰者
     const subBotId = `bot_${seat}_${crypto.randomUUID().slice(0, 8)}`;
+    const { preset } = this.pickUnusedCharacter();
     const subBot: PlayerInfo = {
       id: subBotId,
       socketId: null,
-      nickname: `代打_${player.nickname}`.slice(0, 16),
-      avatarColor: BOT_COLORS.medium,
+      nickname: `代打_${preset.name}`.slice(0, 16),
+      avatarColor: preset.color,
+      avatarId: preset.id,
       seat,
       isConnected: true,
       isBot: true,
@@ -539,11 +557,13 @@ export class RoomState {
 
         if (otherHumanSeated) {
           const subBotId = `bot_${prevSeat}_${crypto.randomUUID().slice(0, 8)}`;
+          const { preset } = this.pickUnusedCharacter();
           const subBot: PlayerInfo = {
             id: subBotId,
             socketId: null,
-            nickname: `代打_${player.nickname}`.slice(0, 16),
-            avatarColor: BOT_COLORS.medium,
+            nickname: `代打_${preset.name}`.slice(0, 16),
+            avatarColor: preset.color,
+            avatarId: preset.id,
             seat: prevSeat,
             isConnected: true,
             isBot: true,
@@ -599,16 +619,15 @@ export class RoomState {
       return { ok: false, error: `${SEAT_LABELS[targetSeat]} 已經有人入座了` };
     }
 
-    const usedNames = new Set(Array.from(this.players.values()).map((p) => p.nickname));
-    const pool = BOT_NAMES[difficulty];
-    const baseName = pool.find((n) => !usedNames.has(n)) ?? `電腦_${SEAT_LABELS[targetSeat]}`;
+    const { preset, nickname: baseName } = this.pickUnusedCharacter();
     const botId = `bot_${targetSeat}_${crypto.randomUUID().slice(0, 8)}`;
 
     const bot: PlayerInfo = {
       id: botId,
       socketId: null,
       nickname: baseName,
-      avatarColor: BOT_COLORS[difficulty],
+      avatarColor: preset.color,
+      avatarId: preset.id,
       seat: targetSeat,
       isConnected: true,
       isBot: true,
@@ -666,20 +685,22 @@ export class RoomState {
       return { ok: false, error: '座位已經坐滿 4 人了' };
     }
 
-    const usedNames = new Set(Array.from(this.players.values()).map((p) => p.nickname));
-    const pool = BOT_NAMES[difficulty];
+    const pickedIds = new Set<string>();
+    const pickedNames = new Set<string>();
     let addedCount = 0;
 
     for (const seat of emptySeats) {
-      const baseName = pool.find((n) => !usedNames.has(n)) ?? `電腦_${SEAT_LABELS[seat]}`;
-      usedNames.add(baseName);
+      const { preset, nickname: baseName } = this.pickUnusedCharacter(pickedIds, pickedNames);
+      pickedIds.add(preset.id);
+      pickedNames.add(baseName);
       const botId = `bot_${seat}_${crypto.randomUUID().slice(0, 8)}`;
 
       const bot: PlayerInfo = {
         id: botId,
         socketId: null,
         nickname: baseName,
-        avatarColor: BOT_COLORS[difficulty],
+        avatarColor: preset.color,
+        avatarId: preset.id,
         seat,
         isConnected: true,
         isBot: true,
@@ -959,11 +980,13 @@ export class RoomState {
 
         if (otherHumanSeated) {
           const subBotId = `bot_${prevSeat}_${crypto.randomUUID().slice(0, 8)}`;
+          const { preset } = this.pickUnusedCharacter();
           const subBot: PlayerInfo = {
             id: subBotId,
             socketId: null,
-            nickname: `代打_${player.nickname}`.slice(0, 16),
-            avatarColor: BOT_COLORS.medium,
+            nickname: `代打_${preset.name}`.slice(0, 16),
+            avatarColor: preset.color,
+            avatarId: preset.id,
             seat: prevSeat,
             isConnected: true,
             isBot: true,
@@ -1228,6 +1251,7 @@ export class RoomState {
         seat,
         nickname: p.nickname,
         avatarColor: p.avatarColor,
+        avatarId: p.avatarId,
         isBot: p.isBot,
       });
       if (p.isBot) botCount += 1;

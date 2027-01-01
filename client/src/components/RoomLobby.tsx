@@ -200,9 +200,12 @@ export function RoomLobby({
                             </span>
                             {occupant ? (
                               <div className="flex min-w-0 items-center gap-1.5">
-                                <span
-                                  style={{ backgroundColor: occupant.avatarColor }}
-                                  className="h-2 w-2 shrink-0 rounded-full"
+                                <AvatarPortrait
+                                  avatarId={occupant.avatarId}
+                                  nickname={occupant.nickname}
+                                  avatarColor={occupant.avatarColor}
+                                  isBot={occupant.isBot}
+                                  className="h-5 w-5 ring-1 ring-white/20"
                                 />
                                 <span className="truncate font-medium">
                                   {occupant.nickname}

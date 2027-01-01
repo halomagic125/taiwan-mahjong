@@ -556,14 +556,14 @@ export function MahjongGameBoard({
               {SEAT_SHORT_LABELS[seatKey]}
             </div>
 
-            <div className={`relative shrink-0 ${phoneLandscape ? 'hidden' : 'hidden sm:block'}`}>
+            <div className="relative shrink-0">
               <AvatarPortrait
                 avatarId={player?.avatarId}
                 nickname={player?.nickname}
                 avatarColor={player?.avatarColor}
                 isBot={Boolean(player?.isBot)}
-                className={`h-8 w-8 ${
-                  isSpeaking ? 'speaking-glow ring-2 ring-emerald-400' : 'ring-1 ring-white/25'
+                className={`${phoneLandscape ? 'h-6 w-6' : 'h-7 w-7 sm:h-9 sm:w-9'} ${
+                  isSpeaking ? 'speaking-glow ring-2 ring-emerald-400' : 'ring-1 ring-white/30'
                 }`}
               />
               {isSpeaking && (
@@ -1182,16 +1182,16 @@ export function MahjongGameBoard({
                     {SEAT_SHORT_LABELS[layout.bottom]}
                   </div>
 
-                  <div className={phoneLandscape ? 'hidden' : 'hidden shrink-0 sm:block'}>
+                  <div className="shrink-0">
                     <AvatarPortrait
                       avatarId={bottomPlayer?.avatarId}
                       nickname={bottomPlayer?.nickname}
                       avatarColor={bottomPlayer?.avatarColor}
                       isBot={Boolean(bottomPlayer?.isBot)}
-                      className={`h-8 w-8 ${
+                      className={`${phoneLandscape ? 'h-7 w-7' : 'h-8 w-8 sm:h-9 sm:w-9'} ${
                         bottomPlayer && speakingMap[bottomPlayer.id]
                           ? 'speaking-glow ring-2 ring-emerald-400'
-                          : 'ring-2 ring-amber-300/60'
+                          : 'ring-2 ring-amber-300/70'
                       }`}
                     />
                   </div>

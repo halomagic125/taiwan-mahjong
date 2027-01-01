@@ -19,3 +19,6 @@ client/dist/
 npm-debug.log*
 .DS_Store
 Thumbs.db
+
+# Local raw portrait source folder (optimized portraits live in client/public/avatars/)
+online mahjong/

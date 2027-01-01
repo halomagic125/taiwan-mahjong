@@ -77,7 +77,7 @@ export function NicknameModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/90 p-2.5 backdrop-blur-md sm:p-4">
-      <div className="flex max-h-[94dvh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-amber-500/35 bg-gradient-to-b from-stone-900 to-stone-950 shadow-2xl">
+      <div className="flex max-h-[94dvh] w-full max-w-3xl flex-col overflow-hidden rounded-3xl border border-amber-500/35 bg-gradient-to-b from-stone-900 to-stone-950 shadow-2xl">
         {/* 頂部預覽列 */}
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-stone-800 bg-emerald-950/60 px-4 py-3 sm:px-6 sm:py-4">
           <div className="flex items-center gap-3">
@@ -135,10 +135,10 @@ export function NicknameModal({
               />
             </div>
 
-            {/* 12 位角色頭像選擇器 */}
+            {/* 18 位角色頭像選擇器（放大半身卡片，完整展現穿搭、身材與氣質特色） */}
             <div>
               <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-bold text-stone-300">2. 選擇您的專屬角色頭像（12 位）</span>
+                <span className="text-xs font-bold text-stone-300">2. 選擇您的專屬角色造型（18 位・男女皆有）</span>
                 <div className="flex flex-wrap items-center gap-1">
                   {AVATAR_CATEGORIES.map((cat) => {
                     const active = activeCategory === cat.id;
@@ -160,7 +160,7 @@ export function NicknameModal({
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+              <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-6">
                 {visibleAvatars.map((char) => {
                   const selected = selectedAvatarId === char.id;
                   return (
@@ -168,27 +168,28 @@ export function NicknameModal({
                       key={char.id}
                       type="button"
                       onClick={() => setSelectedAvatarId(char.id)}
-                      className={`group relative flex flex-col items-center gap-1 rounded-2xl border p-2 text-center transition active:scale-95 ${
+                      className={`group relative flex flex-col items-center overflow-hidden rounded-2xl border p-1.5 text-center transition active:scale-95 ${
                         selected
-                          ? 'border-amber-300 bg-amber-500/15 shadow-lg shadow-amber-500/20 ring-1 ring-amber-300'
-                          : 'border-stone-800 bg-stone-900/80 hover:border-emerald-400/50 hover:bg-stone-800/80'
+                          ? 'border-amber-300 bg-amber-500/20 shadow-lg shadow-amber-500/25 ring-1 ring-amber-300'
+                          : 'border-stone-800 bg-stone-900/85 hover:border-emerald-400/50 hover:bg-stone-800/80'
                       }`}
                     >
                       {selected && (
-                        <span className="absolute right-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-amber-400 text-stone-950 shadow">
+                        <span className="absolute right-2 top-2 z-10 flex h-5 w-5 items-center justify-center rounded-full bg-amber-400 text-stone-950 shadow">
                           <Check className="h-3 w-3 stroke-[3]" />
                         </span>
                       )}
                       <AvatarPortrait
                         avatarId={char.id}
-                        className={`h-14 w-14 transition group-hover:scale-105 sm:h-16 sm:w-16 ${
+                        shape="card"
+                        className={`aspect-[4/5] w-full transition duration-200 group-hover:scale-[1.03] ${
                           selected ? 'ring-2 ring-amber-300' : 'ring-1 ring-white/15'
                         }`}
                       />
-                      <div className="w-full truncate text-xs font-black text-stone-100">
+                      <div className="mt-1.5 w-full truncate text-xs font-black text-stone-100">
                         {char.name}
                       </div>
-                      <div className="w-full truncate text-[10px] font-medium text-amber-200/80">
+                      <div className="w-full truncate text-[10px] font-medium text-amber-200/85">
                         {char.title}
                       </div>
                     </button>

@@ -17,6 +17,7 @@ export interface RoomSummary {
     seat: SeatKey;
     nickname: string;
     avatarColor: string;
+    avatarId?: string;
     isBot?: boolean;
   }>;
 }

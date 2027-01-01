@@ -69,6 +69,38 @@ export const STAKES_PRESETS: Record<StakesPresetId, StakesConfig> = {
 
 export const INITIAL_CHIPS = 1000;
 
+export interface CharacterPreset {
+  id: string;
+  name: string;
+  title: string;
+  color: string;
+}
+
+export const CHARACTER_PRESETS: CharacterPreset[] = [
+  // 御姐／個性美女（4 位）
+  { id: 'manni', name: '曼妮', title: '性感御姐', color: '#be123c' },
+  { id: 'linqing', name: '林晴', title: '幹練秘書', color: '#334155' },
+  { id: 'akaili', name: '阿凱莉', title: '帥氣短髮', color: '#9f1239' },
+  { id: 'vivian', name: 'Vivian', title: 'DJ女孩', color: '#4f46e5' },
+  // 甜心／少女（5 位）
+  { id: 'jiuer', name: '九兒', title: '國風少女', color: '#b45309' },
+  { id: 'mika', name: 'Mika', title: '電競甜妹', color: '#db2777' },
+  { id: 'xiaoya', name: '小雅', title: '清新學姐', color: '#0d9488' },
+  { id: 'lele', name: '樂樂', title: '甜心啦啦隊', color: '#e11d48' },
+  { id: 'xiaomi', name: '小米', title: '活力萌妹', color: '#ec4899' },
+  // 帥哥／型男（5 位）
+  { id: 'guchenghan', name: '顧承翰', title: '斯文總裁', color: '#1e3a8a' },
+  { id: 'junxi', name: '俊熙', title: '韓系歐巴', color: '#64748b' },
+  { id: 'azhe', name: '阿哲', title: '暖男廚師', color: '#0f766e' },
+  { id: 'ken', name: 'Ken', title: '街舞潮男', color: '#3f3f46' },
+  { id: 'ahai', name: '阿海', title: '陽光浪男', color: '#0284c7' },
+  // 猛男／硬漢（4 位）
+  { id: 'atie', name: '阿鐵', title: '健身猛男', color: '#b45309' },
+  { id: 'ahu', name: '阿虎', title: '痞帥型男', color: '#7f1d1d' },
+  { id: 'xiaogang', name: '小剛', title: '熱血悍將', color: '#dc2626' },
+  { id: 'dafu', name: '大福', title: '福氣笑將', color: '#ea580c' },
+];
+
 export interface PlayerInfo {
   /** 跨重新整理保留的 sessionId（電腦為 bot_<seat>_<id>） */
   id: string;
@@ -142,6 +174,7 @@ export interface RoomSummary {
     seat: SeatKey;
     nickname: string;
     avatarColor: string;
+    avatarId?: string;
     isBot?: boolean;
   }>;
 }
