@@ -316,36 +316,44 @@
 @media (max-width: 639px) {
   .hand-cq .mj-tile-hand {
     --slot-w: calc((100cqw - 28px) / var(--hand-slots, 17));
-    width: clamp(18px, var(--slot-w), 44px);
-    height: clamp(44px, calc(var(--slot-w) * 1.95), 70px);
-    font-size: clamp(10px, calc(var(--slot-w) * 0.54), 19px);
+    width: clamp(18px, var(--slot-w), 42px);
+    height: clamp(38px, calc(var(--slot-w) * 1.65), 56px);
+    font-size: clamp(10px, calc(var(--slot-w) * 0.52), 18px);
     border-bottom-width: 3px;
     border-radius: 4px;
   }
 }
 
-/* 手機橫向全視野牌桌：用 100cqw 精準計算單排手牌寬度，保證最後一張摸牌絕對不突出！ */
+/* 手機橫向全視野牌桌：吃碰多組時依然保證四家牌河＋單排手牌 100% 完整入鏡絕免捲動！ */
+[data-phone-landscape='true'] .mj-tile-meld {
+  height: clamp(14px, 4.0dvh, 19px);
+  width: clamp(10.5px, 1.32vw, 14.5px);
+  font-size: clamp(6px, 0.78vw, 8px);
+  border-bottom-width: 1px;
+  border-radius: 2px;
+}
+
 [data-phone-landscape='true'] .mj-tile-xs {
-  height: clamp(19px, 5.4dvh, 26px);
-  width: clamp(14px, 1.85vw, 19.5px);
-  font-size: clamp(7px, 1.0vw, 9.5px);
+  height: clamp(17px, 4.7dvh, 23px);
+  width: clamp(13px, 1.72vw, 18px);
+  font-size: clamp(7px, 0.92vw, 9px);
   border-bottom-width: 1.5px;
   border-radius: 3px;
 }
 
 [data-phone-landscape='true'] .mj-tile-sm {
-  height: clamp(22px, 6.4dvh, 30px);
-  width: clamp(16px, 2.2vw, 23px);
-  font-size: clamp(8px, 1.15vw, 10.5px);
+  height: clamp(22px, 6.2dvh, 28px);
+  width: clamp(16px, 2.1vw, 22px);
+  font-size: clamp(8px, 1.1vw, 10px);
   border-bottom-width: 2px;
   border-radius: 4px;
 }
 
 [data-phone-landscape='true'] .hand-cq .mj-tile-hand {
   --slot-w: calc((100cqw - 50px) / var(--hand-slots, 17));
-  width: clamp(24px, var(--slot-w), 46px);
-  height: clamp(42px, 15.6dvh, 68px);
-  font-size: clamp(12px, calc(var(--slot-w) * 0.45), 18.5px);
+  width: clamp(24px, var(--slot-w), 44px);
+  height: clamp(34px, 13.0dvh, 54px);
+  font-size: clamp(11px, calc(var(--slot-w) * 0.44), 17.5px);
   border-bottom-width: 3px;
   border-radius: 5px;
 }

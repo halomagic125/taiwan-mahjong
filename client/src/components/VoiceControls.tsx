@@ -50,14 +50,14 @@ export function VoiceControls({
   return (
     <div
       className={`rounded-2xl border border-stone-800 bg-stone-900/90 shadow-md backdrop-blur-sm ${
-        compact ? 'px-2.5 py-1.5 sm:px-3.5 sm:py-2' : 'px-3.5 py-2.5'
+        compact ? 'px-2 py-1 sm:px-3.5 sm:py-2' : 'px-3.5 py-2.5'
       }`}
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className={`flex items-center justify-between gap-1.5 sm:gap-2 ${compact ? 'flex-nowrap' : 'flex-wrap'}`}>
         {/* 語音連線狀態 */}
-        <div className={`flex items-center gap-1.5 ${compact ? 'text-[11px] sm:text-xs' : 'text-xs sm:text-sm'}`}>
+        <div className={`flex min-w-0 items-center gap-1.5 ${compact ? 'text-[11px] sm:text-xs' : 'text-xs sm:text-sm'}`}>
           <span
-            className={`flex h-2.5 w-2.5 rounded-full ${
+            className={`flex h-2.5 w-2.5 shrink-0 rounded-full ${
               isConnected
                 ? isLocalSpeaking
                   ? 'animate-ping bg-emerald-400'
@@ -69,12 +69,12 @@ export function VoiceControls({
                     : 'bg-stone-500'
             }`}
           />
-          <Radio className={`h-4 w-4 ${isConnected ? 'text-emerald-400' : 'text-stone-400'}`} />
-          <span className={`font-medium ${isConnected ? 'text-emerald-200' : 'text-stone-300'}`}>{statusText}</span>
+          <Radio className={`h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4 ${isConnected ? 'text-emerald-400' : 'text-stone-400'}`} />
+          <span className={`truncate font-medium ${isConnected ? 'text-emerald-200' : 'text-stone-300'}`}>{statusText}</span>
         </div>
 
         {/* 操作按鈕列 */}
-        <div className="flex flex-wrap items-center gap-2">
+        <div className={`flex shrink-0 items-center gap-1.5 sm:gap-2 ${compact ? 'flex-nowrap' : 'flex-wrap'}`}>
           {!isConnected ? (
             <>
               <button

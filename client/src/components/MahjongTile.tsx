@@ -19,12 +19,12 @@ const CN_RANK = ['', '一', '二', '三', '四', '五', '六', '七', '八', '�
 
 function getSizeClasses(size: 'xs' | 'meld' | 'sm' | 'hand'): string {
   if (size === 'meld') {
-    // 副露專用精巧尺寸：桌機版清晰易讀，同時讓左右兩家一排可並排顯示 2 組吃碰槓（4 組只需 2 排絕不爆高捲動）
-    return 'mj-tile-xs h-[25px] w-[18px] rounded-[3px] text-[9px] border-b min-[390px]:h-[27px] min-[390px]:w-[19px] sm:h-8 sm:w-[24px] sm:rounded sm:text-[11px] sm:border-b-2 lg:h-[34px] lg:w-[25px] lg:rounded lg:text-[11px] xl:h-[37px] xl:w-[27px] xl:text-xs 2xl:h-[40px] 2xl:w-[29px] 2xl:text-[13px]';
+    // 副露專用精巧尺寸：手機版超精省讓吃碰多組也能單排呈現不擠壓中間牌河；桌機版清晰且左右 2 組並排
+    return 'mj-tile-meld h-[20px] w-[14.5px] rounded-[2px] text-[7.5px] border-b min-[390px]:h-[21px] min-[390px]:w-[15.5px] sm:h-8 sm:w-[24px] sm:rounded sm:text-[11px] sm:border-b-2 lg:h-[34px] lg:w-[25px] lg:rounded lg:text-[11px] xl:h-[37px] xl:w-[27px] xl:text-xs 2xl:h-[40px] 2xl:w-[29px] 2xl:text-[13px]';
   }
   if (size === 'xs') {
-    // 牌河與花牌：手機版維持精巧不爆版；桌機版清晰放大，並可於單頁內完整容納多排牌河
-    return 'mj-tile-xs h-[26px] w-[19px] rounded-[3px] text-[9px] border-b min-[390px]:h-[28px] min-[390px]:w-[20px] sm:h-9 sm:w-[27px] sm:rounded sm:text-xs sm:border-b-2 lg:h-[40px] lg:w-[30px] lg:rounded-md lg:text-xs xl:h-[44px] xl:w-[33px] xl:text-sm 2xl:h-[46px] 2xl:w-[35px] 2xl:text-[15px]';
+    // 牌河與花牌：手機版精巧讓四方牌河完整入鏡免捲動；桌機版清晰放大
+    return 'mj-tile-xs h-[23px] w-[17px] rounded-[3px] text-[8.5px] border-b min-[390px]:h-[25px] min-[390px]:w-[18px] sm:h-9 sm:w-[27px] sm:rounded sm:text-xs sm:border-b-2 lg:h-[40px] lg:w-[30px] lg:rounded-md lg:text-xs xl:h-[44px] xl:w-[33px] xl:text-sm 2xl:h-[46px] 2xl:w-[35px] 2xl:text-[15px]';
   }
   if (size === 'sm') {
     return 'mj-tile-sm h-11 w-8 rounded-md text-xs border-b-[3px] sm:h-14 sm:w-11 sm:text-base lg:h-[60px] lg:w-[45px] lg:text-lg';

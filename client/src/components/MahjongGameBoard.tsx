@@ -20,7 +20,7 @@ import { AvatarPortrait } from './AvatarPortrait';
 import { MahjongTile } from './MahjongTile';
 import { RoundResultModal } from './RoundResultModal';
 import { SeatDiceStage } from './SeatDiceStage';
-import { EmojiStickerPicker, matchStickerPreset, TableStickerBubble } from './TableStickers';
+import { matchStickerPreset, TableStickerStage, type StickerSlot } from './TableStickers';
 import { TileWallCounter } from './TileWallCounter';
 import { WinDramaticOverlay } from './WinDramaticOverlay';
 
@@ -34,6 +34,8 @@ interface MahjongGameBoardProps {
   mySeat: SeatKey | null;
   speakingMap: Record<string, boolean>;
   phoneLandscape?: boolean;
+  stickerPickerOpen?: boolean;
+  onToggleStickerPicker?: () => void;
   onRollSeatDice: () => void;
   onPickSeatWind: (cardIndex: number) => void;
   onDiscard: (tileUid: string) => void;
@@ -46,7 +48,6 @@ interface MahjongGameBoardProps {
   onToggleAway: () => void;
   onRequestLoan: (lenderSeat: SeatKey, amount?: number) => void;
   onRespondLoan: (requestId: string, accept: boolean) => void;
-  onSendEmoji: (emoji: string, label: string) => void;
   onLeaveTable: () => void;
   onReturnToLobby: () => void;
 }
@@ -96,8 +97,8 @@ function MeldBadge({ meld, isOwner }: { meld: Meld; isOwner: boolean }) {
           : '槓';
 
   return (
-    <div className="inline-flex shrink-0 items-center gap-[1.5px] rounded-md border border-amber-400/35 bg-stone-950/65 px-1 py-0.5 sm:gap-0.5 sm:rounded-lg sm:px-1.5 sm:py-0.5">
-      <span className="mr-0.5 text-[9px] font-black text-amber-300 sm:text-[11px] lg:text-xs">{label}</span>
+    <div className="inline-flex shrink-0 items-center gap-[1px] rounded border border-amber-400/35 bg-stone-950/65 px-0.5 py-[1px] sm:gap-0.5 sm:rounded-lg sm:px-1.5 sm:py-0.5">
+      <span className="mr-0.5 text-[8px] font-black text-amber-300 sm:text-[11px] lg:text-xs">{label}</span>
       {meld.tiles.map((t, i) => {
         const hideFace = meld.type === 'angang' && (!isOwner || i !== 0);
         const isEatenMiddle =
@@ -126,6 +127,8 @@ export function MahjongGameBoard({
   mySeat,
   speakingMap,
   phoneLandscape = false,
+  stickerPickerOpen = false,
+  onToggleStickerPicker,
   onRollSeatDice,
   onPickSeatWind,
   onDiscard,
@@ -138,7 +141,6 @@ export function MahjongGameBoard({
   onToggleAway,
   onRequestLoan,
   onRespondLoan,
-  onSendEmoji,
   onLeaveTable,
   onReturnToLobby,
 }: MahjongGameBoardProps) {
@@ -151,8 +153,7 @@ export function MahjongGameBoard({
   const [shaking, setShaking] = useState(false);
   const [showResultModal, setShowResultModal] = useState(false);
   const [seatBubbles, setSeatBubbles] = useState<Record<string, { id: string; text: string }>>({});
-  const [seatEmojis, setSeatEmojis] = useState<Record<string, { id: string; emoji: string; label: string }>>({});
-  const [emojiMenuOpen, setEmojiMenuOpen] = useState(false);
+  const [seatEmojis, setSeatEmojis] = useState<Record<string, TableEmojiEvent>>({});
 
   const lastHandledEventIdRef = useRef<string | null>(null);
   const lastBubbleMsgIdRef = useRef<string | null>(messages[messages.length - 1]?.id ?? null);
@@ -200,7 +201,7 @@ export function MahjongGameBoard({
     showSeatBubble(latestBotChatter.senderId, latestBotChatter.id, latestBotChatter.text, 4000);
   }, [latestBotChatter]);
 
-  // 監聽玩家即時互動 Emoji 貼圖，於座位上彈出生動放大 Sticker 氣泡約 4.2 秒
+  // 監聽玩家即時互動 Emoji 貼圖，依發送者方位停靠於該家專屬無牌空白區約 4.2 秒（四家可同時發送互不蓋掉，且絕不擋住任何麻將牌！）
   useEffect(() => {
     if (!latestEmoji || latestEmoji.id === lastEmojiIdRef.current) return;
     lastEmojiIdRef.current = latestEmoji.id;
@@ -209,9 +210,10 @@ export function MahjongGameBoard({
 
     const senderId = latestEmoji.senderId;
     const emojiId = latestEmoji.id;
+
     setSeatEmojis((prev) => ({
       ...prev,
-      [senderId]: { id: emojiId, emoji: latestEmoji.emoji, label: latestEmoji.label },
+      [senderId]: latestEmoji,
     }));
 
     const oldTimer = emojiTimersRef.current.get(senderId);
@@ -454,8 +456,8 @@ export function MahjongGameBoard({
       <div
         className={`rounded-lg border transition ${
           phoneLandscape
-            ? 'px-1 py-0.5'
-            : 'px-1.5 py-1 sm:min-h-[42px] sm:rounded-xl sm:px-2 sm:py-1 lg:min-h-[48px] lg:px-2.5 lg:py-1'
+            ? 'px-1 py-[2px]'
+            : 'px-1 py-0.5 sm:min-h-[42px] sm:rounded-xl sm:px-2 sm:py-1 lg:min-h-[48px] lg:px-2.5 lg:py-1'
         } ${
           isLastDiscarder
             ? 'border-amber-400/65 bg-emerald-950/75 shadow-inner shadow-amber-500/15'
@@ -504,25 +506,18 @@ export function MahjongGameBoard({
       <div
         className={`relative flex flex-col rounded-xl border backdrop-blur-sm transition ${
           phoneLandscape
-            ? 'gap-0.5 px-1.5 py-0.5'
+            ? 'gap-0.5 px-1 py-0.5'
             : horizontal
-              ? 'gap-1 px-2 py-1 sm:rounded-2xl sm:px-3 sm:py-1 lg:px-3.5 lg:py-1'
-              : 'gap-1 px-2 py-1 sm:gap-1.5 sm:rounded-2xl sm:px-2.5 sm:py-1.5 lg:px-3 lg:py-1.5'
+              ? 'gap-0.5 px-1.5 py-0.5 sm:gap-1 sm:rounded-2xl sm:px-3 sm:py-1 lg:px-3.5 lg:py-1'
+              : 'gap-0.5 px-1.5 py-0.5 sm:gap-1.5 sm:rounded-2xl sm:px-2.5 sm:py-1.5 lg:px-3 lg:py-1.5'
         } ${
-          isTurn
-            ? 'border-amber-400/85 bg-emerald-950/90 shadow-lg shadow-amber-500/20'
-            : 'border-emerald-300/25 bg-stone-950/70'
+          activeEmoji
+            ? 'border-amber-300 bg-emerald-950/90 ring-2 ring-amber-300/90 shadow-lg shadow-amber-400/35'
+            : isTurn
+              ? 'border-amber-400/85 bg-emerald-950/90 shadow-lg shadow-amber-500/20'
+              : 'border-emerald-300/25 bg-stone-950/70'
         }`}
       >
-        {/* 玩家發送的超大生動漫畫風 Sticker 氣泡（自動避開螢幕頂緣與側邊裁切） */}
-        {activeEmoji && (
-          <TableStickerBubble
-            emoji={activeEmoji.emoji}
-            label={activeEmoji.label}
-            placement={horizontal ? 'top' : positionLabel === '上家' ? 'left' : 'right'}
-            compact={phoneLandscape}
-          />
-        )}
         {/* 牌桌短暫聊天／電腦垃圾話氣泡（一律懸浮於卡片上方，絕不擠壓牌桌高度！） */}
         {bubble && (
           <div
@@ -537,7 +532,7 @@ export function MahjongGameBoard({
           </div>
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-1 sm:gap-1.5">
+        <div className={`flex items-center justify-between gap-1 sm:gap-1.5 ${phoneLandscape && horizontal ? 'flex-nowrap' : 'flex-wrap'}`}>
           <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
             {/* 醒目方位印章 */}
             <div
@@ -587,6 +582,11 @@ export function MahjongGameBoard({
                 >
                   {player?.nickname ?? SEAT_LABELS[seatKey]}
                 </span>
+                {activeEmoji && (
+                  <span className="inline-flex animate-bounce items-center rounded-full bg-amber-400/25 px-1 text-xs leading-none">
+                    {activeEmoji.emoji}
+                  </span>
+                )}
                 {player?.isAway && !player?.isBot && (
                   <span className="inline-flex items-center gap-0.5 rounded bg-amber-500/25 px-1.5 py-0.5 text-[10px] font-black text-amber-200 sm:text-xs">
                     <Bot className="h-3 w-3" />
@@ -667,9 +667,15 @@ export function MahjongGameBoard({
             </div>
           </div>
 
-          {/* 橫向精簡模式（對家）：副露併入右側，大幅節省垂直高度 */}
+          {/* 橫向精簡模式（對家）：副露併入右側，手機橫向採單排不換行避免對家撐高壓縮牌河 */}
           {horizontal && data.melds.length > 0 && (
-            <div className={phoneLandscape ? 'flex flex-wrap items-center gap-0.5' : 'hidden flex-wrap items-center gap-1 sm:flex'}>
+            <div
+              className={
+                phoneLandscape
+                  ? 'custom-scrollbar flex min-w-0 flex-nowrap items-center gap-0.5 overflow-x-auto'
+                  : 'hidden flex-wrap items-center gap-1 sm:flex'
+              }
+            >
               {data.melds.map((meld, idx) => (
                 <MeldBadge key={`${seatKey}-meld-h-${idx}`} meld={meld} isOwner={false} />
               ))}
@@ -713,8 +719,15 @@ export function MahjongGameBoard({
           </div>
         )}
 
+        {/* 副露列：手機直向與手機橫向皆維持「單排不換行（多組可輕滑）」，確保吃碰 4 組也絕不向下推擠中間牌河！ */}
         {data.melds.length > 0 && !(horizontal && phoneLandscape) && (
-          <div className={`flex flex-wrap gap-1 ${horizontal ? 'sm:hidden' : ''}`}>
+          <div
+            className={`custom-scrollbar flex gap-0.5 sm:gap-1 ${
+              phoneLandscape
+                ? 'flex-nowrap overflow-x-auto'
+                : 'flex-nowrap overflow-x-auto sm:flex-wrap sm:overflow-visible'
+            } ${horizontal ? 'sm:hidden' : ''}`}
+          >
             {data.melds.map((meld, idx) => (
               <MeldBadge key={`${seatKey}-meld-${idx}`} meld={meld} isOwner={false} />
             ))}
@@ -746,58 +759,67 @@ export function MahjongGameBoard({
   const renderCenterCompass = (compact = false) => {
     const playableRatio = Math.max(0, Math.min(100, Math.round((gameState.playableRemaining / 64) * 100)));
 
-    // 手機直向與橫向皆採精簡超省高單條（看得到剩餘張數即可），把寶貴畫面完整讓給「四家打出的牌」！
+    // 手機直向與橫向皆採精簡超省高單條（看得到誰剛打了什麼牌＋剩餘張數），把寶貴畫面完整讓給「四家打出的牌」！
     if (compact || phoneLandscape) {
+      const lastD = gameState.lastDiscard;
+      const lastDSeatLabel = lastD ? SEAT_SHORT_LABELS[lastD.seat] : null;
       return (
         <div
-          className={`flex flex-wrap items-center justify-between gap-1.5 rounded-xl border border-amber-400/45 bg-stone-950/85 shadow-inner ${
-            phoneLandscape ? 'flex-col justify-center gap-0.5 px-1.5 py-1 text-center' : 'px-2.5 py-1.5'
+          className={`flex items-center justify-between gap-1 rounded-xl border border-amber-400/45 bg-stone-950/85 shadow-inner ${
+            phoneLandscape ? 'flex-col justify-center gap-0.5 px-1.5 py-0.5 text-center' : 'flex-nowrap px-2 py-0.5'
           }`}
         >
-          {/* 放大重點資訊：風圈局數＋輪到誰 */}
-          <div className={`flex flex-wrap items-center gap-1.5 font-black text-amber-200 ${phoneLandscape ? 'justify-center text-[10.5px]' : 'text-xs sm:text-sm'}`}>
-            <span className="rounded-md bg-amber-400 px-1.5 py-0.5 text-[11px] font-black text-stone-950">
-              {gameState.windLabel}
-            </span>
+          {/* 放大重點資訊：輪到誰 */}
+          <div className={`flex min-w-0 items-center gap-1 font-black text-amber-200 ${phoneLandscape ? 'justify-center text-[10px]' : 'text-[11px] sm:text-sm'}`}>
+            {phoneLandscape && (
+              <span className="shrink-0 rounded bg-amber-400 px-1 py-0 text-[9.5px] font-black text-stone-950">
+                {gameState.windLabel}
+              </span>
+            )}
             {gameState.phase === 'opening_flowers' ? (
-              <span className="inline-flex items-center gap-1 text-pink-200">
-                <Flower2 className="h-3.5 w-3.5 text-pink-300" />
-                {phoneLandscape ? '補花中' : `補花中：${openingFlowerNames}`}
+              <span className="inline-flex items-center gap-1 truncate text-pink-200">
+                <Flower2 className="h-3 w-3 shrink-0 text-pink-300" />
+                {phoneLandscape ? '補花中' : `補花：${openingFlowerNames}`}
               </span>
             ) : gameState.phase === 'claiming' ? (
-              <span className="text-amber-300">吃碰槓胡決策</span>
+              <span className="shrink-0 text-amber-300">吃碰槓胡</span>
             ) : gameState.phase === 'finished' ? (
               <span>本局結束</span>
             ) : (
               <span className="truncate text-amber-100">
-                輪到 <strong className="text-amber-300">{SEAT_SHORT_LABELS[gameState.turnSeat]}</strong>・
+                輪 <strong className="text-amber-300">{SEAT_SHORT_LABELS[gameState.turnSeat]}</strong>・
                 {seatPlayers[gameState.turnSeat]?.nickname ?? SEAT_LABELS[gameState.turnSeat]}
               </span>
             )}
           </div>
 
-          {/* 吃碰槓胡倒數時：超醒目放大倒數秒數 */}
-          {gameState.phase === 'claiming' && claimSecLeft !== null && (
+          {/* 吃碰槓胡倒數時：超醒目放大倒數秒數；否則顯示剛打出哪一張牌，一眼看清中間出牌 */}
+          {gameState.phase === 'claiming' && claimSecLeft !== null ? (
             <div
-              className={`flex items-center justify-center gap-1 rounded-lg border-2 px-2.5 py-0.5 shadow-lg ${
+              className={`flex shrink-0 items-center justify-center gap-1 rounded-lg border-2 px-2 py-0.5 shadow-lg ${
                 claimSecLeft <= 3
                   ? 'animate-pulse border-rose-400 bg-rose-950/90 text-rose-200'
                   : 'border-amber-400 bg-amber-950/80 text-amber-200'
               }`}
             >
-              <Clock className="h-3.5 w-3.5" />
-              <span className="text-xl font-black leading-none tabular-nums">{claimSecLeft}</span>
-              <span className="text-[10px] font-bold">秒</span>
+              <Clock className="h-3 w-3" />
+              <span className="text-base font-black leading-none tabular-nums sm:text-xl">{claimSecLeft}</span>
+              <span className="text-[9px] font-bold">秒</span>
             </div>
-          )}
+          ) : lastD && lastDSeatLabel ? (
+            <div className="inline-flex shrink-0 items-center gap-1 rounded-md border border-amber-400/50 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-black text-amber-200">
+              <span className="text-emerald-200">{lastDSeatLabel}打</span>
+              <span className="text-amber-300">「{lastD.tile.label}」</span>
+            </div>
+          ) : null}
 
           {/* 精巧剩餘張數＋迷你進度條（紅金段＝留底 16 張） */}
-          <div className="flex items-center gap-1.5 text-[11px] font-bold text-emerald-200">
+          <div className="flex shrink-0 items-center gap-1 text-[10px] font-bold text-emerald-200">
             <span>
-              剩 <strong className="text-sm font-black text-amber-300 tabular-nums">{gameState.playableRemaining}</strong> 張
+              剩 <strong className="text-xs font-black text-amber-300 tabular-nums">{gameState.playableRemaining}</strong> 張
             </span>
             {!phoneLandscape && (
-              <div className="flex h-2 w-16 overflow-hidden rounded-full border border-emerald-500/40 bg-stone-900">
+              <div className="hidden h-2 w-12 overflow-hidden rounded-full border border-emerald-500/40 bg-stone-900 min-[390px]:flex">
                 <div
                   style={{ width: `${Math.round(playableRatio * 0.78)}%` }}
                   className="h-full bg-emerald-400 transition-all"
@@ -860,10 +882,41 @@ export function MahjongGameBoard({
   return (
     <div
       data-phone-landscape={phoneLandscape ? 'true' : undefined}
-      className={`flex h-full min-h-0 w-full flex-col ${phoneLandscape ? 'gap-0.5' : 'gap-1.5 sm:gap-2.5'} ${shaking ? 'win-screen-shake' : ''}`}
+      className={`relative flex h-full min-h-0 w-full flex-col ${phoneLandscape ? 'gap-0.5' : 'gap-1.5 sm:gap-2.5'} ${shaking ? 'win-screen-shake' : ''}`}
     >
       {/* 全場吃／碰／槓／補花大字動畫 */}
       <ActionEffectOverlay event={activeEffect} seatPlayers={seatPlayers} />
+
+      {/* 依發送者方位精準呈現的不遮牌 Sticker 氣泡（對家正上、上家左上、下家右上、自己左下／正下，一眼知道是誰按的且絕不擋住任何牌！） */}
+      {Object.values(seatEmojis).map((evt) => {
+        const senderSeat: SeatKey | null =
+          evt.seat ??
+          (SEAT_ORDER.find((s) => seatPlayers[s]?.id === evt.senderId) ?? null);
+        const slot: StickerSlot =
+          senderSeat === layout.top
+            ? 'top'
+            : senderSeat === layout.left
+              ? 'left'
+              : senderSeat === layout.right
+                ? 'right'
+                : senderSeat === layout.bottom
+                  ? 'bottom'
+                  : 'spectator';
+        const senderPlayer = senderSeat ? seatPlayers[senderSeat] : null;
+        return (
+          <TableStickerStage
+            key={evt.id}
+            slot={slot}
+            senderName={evt.senderName}
+            senderAvatarId={senderPlayer?.avatarId}
+            senderAvatarColor={senderPlayer?.avatarColor}
+            senderSeatLabel={senderSeat ? SEAT_SHORT_LABELS[senderSeat] : undefined}
+            emoji={evt.emoji}
+            label={evt.label}
+            phoneLandscape={phoneLandscape}
+          />
+        );
+      })}
 
       {/* 震撼胡牌／自摸與放槍者烏雲閃電懊惱全螢幕特效 */}
       {gameState.phase === 'finished' && showWinOverlay && (
@@ -909,9 +962,9 @@ export function MahjongGameBoard({
               : 'gap-1 rounded-xl border-2 p-1 sm:gap-1.5 sm:rounded-[1.6rem] sm:p-2.5'
           }`}
         >
-          {/* 頂部對局資訊條（手機橫向改併入下方對家左右兩側，桌機版字體與按鈕放大易讀） */}
+          {/* 頂部對局資訊條（手機橫向改併入下方對家左右兩側，手機直向超精簡省高） */}
           {!phoneLandscape && (
-            <div className="flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-b border-emerald-200/15 pb-1.5">
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-1 border-b border-emerald-200/15 pb-0.5 sm:gap-1.5 sm:pb-1.5">
               <div className="flex flex-wrap items-center gap-1.5 text-xs sm:gap-2 sm:text-sm lg:text-base">
                 <span className="rounded-lg bg-amber-400 px-2 py-0.5 font-black text-stone-950 sm:px-3">
                   {gameState.windLabel}
@@ -1137,43 +1190,31 @@ export function MahjongGameBoard({
               } ${
                 hasPendingFlowers
                   ? 'border-pink-400 bg-stone-950/90 shadow-lg shadow-pink-500/20'
-                  : isMyTurnToDiscard
-                    ? 'my-turn-glow border-amber-300 bg-stone-950/90'
-                    : 'border-emerald-300/25 bg-stone-950/70'
+                  : bottomPlayer && seatEmojis[bottomPlayer.id]
+                    ? 'border-amber-300 bg-stone-950/90 ring-2 ring-amber-300/90 shadow-lg shadow-amber-400/30'
+                    : isMyTurnToDiscard
+                      ? 'my-turn-glow border-amber-300 bg-stone-950/90'
+                      : 'border-emerald-300/25 bg-stone-950/70'
               }`}
             >
-              {/* 自己座位的超大生動漫畫風 Sticker 氣泡 */}
-              {bottomPlayer && seatEmojis[bottomPlayer.id] && (
-                <TableStickerBubble
-                  emoji={seatEmojis[bottomPlayer.id].emoji}
-                  label={seatEmojis[bottomPlayer.id].label}
-                  placement="bottom"
-                  compact={phoneLandscape}
-                />
-              )}
-
-              {/* 放大版生動貼圖選擇面板 */}
-              {emojiMenuOpen && (
-                <EmojiStickerPicker
-                  onSelect={(sticker) => {
-                    onSendEmoji(sticker.emoji, sticker.label);
-                    setEmojiMenuOpen(false);
-                  }}
-                  onClose={() => setEmojiMenuOpen(false)}
-                />
-              )}
               {bottomPlayer && seatBubbles[bottomPlayer.id] && (
                 <div className="pointer-events-none mb-1 flex items-center gap-1.5 rounded-xl border border-amber-300/75 bg-stone-900/95 px-2.5 py-1 text-[11px] font-bold text-amber-100 shadow sm:text-xs">
                   <MessageCircle className="h-3.5 w-3.5 shrink-0 text-amber-300" />
                   <span>{seatBubbles[bottomPlayer.id].text}</span>
                 </div>
               )}
-              <div className={`flex flex-wrap items-center justify-between gap-1 ${phoneLandscape ? 'mb-0.5' : 'mb-1 px-0.5 sm:gap-1.5 sm:px-0'}`}>
-                <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
+              <div
+                className={`flex items-center justify-between gap-1 ${
+                  phoneLandscape
+                    ? 'mb-0.5 flex-nowrap'
+                    : 'mb-0.5 flex-wrap px-0.5 sm:mb-1 sm:gap-1.5 sm:px-0'
+                }`}
+              >
+                <div className="flex min-w-0 shrink-0 items-center gap-1 sm:gap-2">
                   {/* 自己座位的醒目大方位印章 */}
                   <div
                     className={`flex shrink-0 items-center justify-center rounded-lg border-2 font-black shadow-md ${
-                      phoneLandscape ? 'h-6 w-6 text-xs' : 'h-7 w-7 text-sm sm:h-11 sm:w-11 sm:rounded-xl sm:text-2xl lg:h-12 lg:w-12'
+                      phoneLandscape ? 'h-5 w-5 text-[10px]' : 'h-6 w-6 text-xs sm:h-11 sm:w-11 sm:rounded-xl sm:text-2xl lg:h-12 lg:w-12'
                     } ${
                       bottomPlayer && speakingMap[bottomPlayer.id]
                         ? 'speaking-glow border-emerald-400 bg-emerald-900 text-emerald-200 ring-2 ring-emerald-400 sm:ring-0'
@@ -1192,7 +1233,7 @@ export function MahjongGameBoard({
                       nickname={bottomPlayer?.nickname}
                       avatarColor={bottomPlayer?.avatarColor}
                       isBot={Boolean(bottomPlayer?.isBot)}
-                      className={`${phoneLandscape ? 'h-7 w-7' : 'h-8 w-8 sm:h-10 sm:w-10 lg:h-12 lg:w-12'} ${
+                      className={`${phoneLandscape ? 'h-6 w-6' : 'h-6 w-6 sm:h-10 sm:w-10 lg:h-12 lg:w-12'} ${
                         bottomPlayer && speakingMap[bottomPlayer.id]
                           ? 'speaking-glow ring-2 ring-emerald-400'
                           : 'ring-2 ring-amber-300/80'
@@ -1201,13 +1242,18 @@ export function MahjongGameBoard({
                   </div>
                   <div className="min-w-0">
             {/* 自己的方位印章、名稱、籌碼放大強調 */}
-            <div className={`flex flex-wrap items-center gap-1.5 sm:gap-2 ${phoneLandscape ? 'text-xs' : 'text-sm sm:text-lg lg:text-xl'}`}>
-              <span className="truncate font-black text-stone-100">
+            <div className={`flex flex-wrap items-center gap-1 sm:gap-2 ${phoneLandscape ? 'text-[11px]' : 'text-xs sm:text-lg lg:text-xl'}`}>
+              <span className="max-w-[82px] truncate font-black text-stone-100 sm:max-w-none">
                 {bottomPlayer?.nickname ?? '玩家'}
                 {bottomPlayer?.id === myPlayerId ? '（你）' : ''}
               </span>
+              {bottomPlayer && seatEmojis[bottomPlayer.id] && (
+                <span className="inline-flex animate-bounce items-center rounded-full bg-amber-400/25 px-1 text-xs leading-none">
+                  {seatEmojis[bottomPlayer.id].emoji}
+                </span>
+              )}
               {phoneLandscape && isMyTurnToDiscard && !tingMode && (
-                <span className="inline-flex items-center gap-0.5 rounded-md bg-amber-400 px-1.5 py-0.5 text-[11px] font-black text-stone-950">
+                <span className="inline-flex items-center gap-0.5 rounded-md bg-amber-400 px-1.5 py-0.5 text-[10px] font-black text-stone-950">
                   <Sparkles className="h-3 w-3" />
                   換你出牌！
                 </span>
@@ -1215,25 +1261,25 @@ export function MahjongGameBoard({
               {gameState.dealerSeat === layout.bottom && (
                 <span
                   className={`inline-flex items-center gap-0.5 rounded-md border border-amber-300 bg-gradient-to-br from-rose-600 to-red-700 font-black leading-none text-amber-100 shadow-md shadow-rose-950/70 ${
-                    phoneLandscape ? 'px-1.5 py-0.5 text-[11px]' : 'px-2 py-0.5 text-xs sm:rounded-lg sm:border-2 sm:px-2.5 sm:py-1 sm:text-base'
+                    phoneLandscape ? 'px-1 py-0.5 text-[10px]' : 'px-1.5 py-0.5 text-[10px] sm:rounded-lg sm:border-2 sm:px-2.5 sm:py-1 sm:text-base'
                   }`}
                 >
                   莊{gameState.streak > 0 ? `連${gameState.streak}` : ''}
                 </span>
               )}
               {bottomSeatData.isTing && (
-                <span className="inline-flex items-center gap-0.5 rounded-md border border-violet-300 bg-gradient-to-r from-violet-600 to-fuchsia-600 px-2 py-0.5 text-xs font-black leading-none text-white shadow sm:text-sm">
-                  <Lock className="h-3.5 w-3.5 text-amber-300" />
+                <span className="inline-flex items-center gap-0.5 rounded-md border border-violet-300 bg-gradient-to-r from-violet-600 to-fuchsia-600 px-1.5 py-0.5 text-[10px] font-black leading-none text-white shadow sm:px-2 sm:text-sm">
+                  <Lock className="h-3 w-3 text-amber-300 sm:h-3.5 sm:w-3.5" />
                   已聽牌
                 </span>
               )}
-              <span className="inline-flex items-center gap-1 rounded-lg bg-amber-500/20 px-2 py-0.5 text-xs font-black text-amber-300 sm:px-2.5 sm:text-base lg:text-lg">
-                <Coins className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+              <span className="inline-flex items-center gap-0.5 rounded-lg bg-amber-500/20 px-1.5 py-0.5 text-[11px] font-black text-amber-300 sm:gap-1 sm:px-2.5 sm:text-base lg:text-lg">
+                <Coins className="h-3 w-3 sm:h-4 sm:w-4" />
                 ${(gameState.chips[layout.bottom] ?? gameState.stakes.initialChips).toLocaleString()}
               </span>
             </div>
                     {!phoneLandscape && (
-                      <p className="truncate text-[10px] font-medium text-emerald-200/85 sm:text-xs lg:text-sm">
+                      <p className={`truncate text-[10px] font-medium text-emerald-200/85 sm:block sm:text-xs lg:text-sm ${bottomSeatData.melds.length > 0 ? 'hidden' : ''}`}>
                         {mySeat === null
                           ? '觀戰視角'
                           : bottomSeatData.isTing
@@ -1260,16 +1306,22 @@ export function MahjongGameBoard({
                   </div>
                 </div>
 
-                {/* 副露直接併入頂部同一列（大幅省出上方牌河高度！） */}
+                {/* 自己副露：手機版採單排不換行（多組橫向收納），絕不撐高底部手牌區擠掉上方牌河！ */}
                 {bottomSeatData.melds.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-1">
+                  <div
+                    className={`custom-scrollbar flex min-w-0 items-center gap-0.5 sm:gap-1 ${
+                      phoneLandscape
+                        ? 'flex-nowrap overflow-x-auto'
+                        : 'w-full flex-nowrap overflow-x-auto sm:w-auto sm:flex-wrap sm:overflow-visible'
+                    }`}
+                  >
                     {bottomSeatData.melds.map((meld, idx) => (
                       <MeldBadge key={`self-meld-${idx}`} meld={meld} isOwner={mySeat === layout.bottom} />
                     ))}
                   </div>
                 )}
 
-                <div className="flex flex-wrap items-center gap-1.5">
+                <div className={`flex shrink-0 items-center gap-1 sm:gap-1.5 ${phoneLandscape ? 'flex-nowrap' : 'flex-wrap'}`}>
                   {/* 暫離代打中：直接內嵌於操作列，不額外撐高整張牌桌 */}
                   {mySeat !== null && bottomPlayer?.isAway && (
                     <div className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300/80 bg-amber-500/20 px-2 py-0.5 text-xs font-black text-amber-200">
@@ -1285,19 +1337,19 @@ export function MahjongGameBoard({
                     </div>
                   )}
 
-                  {/* 互動 Emoji 表情按鈕 */}
+                  {/* 互動 Emoji 貼圖按鈕（開啟於不遮牌的側邊／頂部專屬區） */}
                   <button
                     type="button"
-                    onClick={() => setEmojiMenuOpen((prev) => !prev)}
-                    title="發送牌桌互動 Emoji 表情"
+                    onClick={() => onToggleStickerPicker?.()}
+                    title="開啟牌桌生動貼圖（不會擋住任何麻將牌）"
                     className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-xs font-bold transition active:scale-95 sm:px-3 sm:py-1 sm:text-sm ${
-                      emojiMenuOpen
-                        ? 'border-amber-300 bg-amber-400 text-stone-950'
+                      stickerPickerOpen
+                        ? 'border-amber-300 bg-amber-400 text-stone-950 shadow'
                         : 'border-amber-400/45 bg-amber-950/45 text-amber-200 hover:bg-amber-900/60'
                     }`}
                   >
                     <Smile className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-                    <span>表情</span>
+                    <span>貼圖</span>
                   </button>
 
                   {/* 已收在旁邊的暗槓／加槓選項：輪到自己時隨時可自己決定要不要槓！ */}
@@ -1377,8 +1429,8 @@ export function MahjongGameBoard({
                 }
                 className={`hand-cq custom-scrollbar flex w-full items-end justify-center ${
                   phoneLandscape
-                    ? 'overflow-x-visible pb-0 pt-3'
-                    : 'overflow-x-visible pb-0.5 pt-2.5 sm:overflow-x-auto sm:pb-0.5 sm:pt-2.5'
+                    ? 'overflow-x-visible pb-0 pt-2'
+                    : 'overflow-x-visible pb-0 pt-2 sm:overflow-x-auto sm:pb-0.5 sm:pt-2.5'
                 }`}
               >
                 {baseHandTiles ? (

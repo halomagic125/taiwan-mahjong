@@ -32,6 +32,7 @@ import { MobileLandscapeGuard } from './components/MobileLandscapeGuard';
 import { NicknameModal } from './components/NicknameModal';
 import { RoomLobby } from './components/RoomLobby';
 import { SpectatorList } from './components/SpectatorList';
+import { StickerDockPanel } from './components/TableStickers';
 import { VoiceControls } from './components/VoiceControls';
 import { useMobileOrientation } from './hooks/useMobileOrientation';
 import { useSocket } from './hooks/useSocket';
@@ -136,6 +137,7 @@ export function App() {
   } = useWebRTC(socket, inRoom, isHostMuted, hostMutedSocketIds);
 
   const [toast, setToast] = useState<string | null>(null);
+  const [stickerPickerOpen, setStickerPickerOpen] = useState(false);
   const [sfxOn, setSfxOn] = useState(true);
   const [bgmOn, setBgmOn] = useState(false);
   const [announcerOn, setAnnouncerOn] = useState(true);
@@ -920,7 +922,7 @@ export function App() {
               isPhoneLandscapeInRoom
                 ? 'gap-0 overflow-hidden p-0.5'
                 : isPlayingBoard
-                  ? 'gap-1 overflow-hidden px-0.5 pb-10 pt-0.5 sm:gap-1.5 sm:px-3 sm:pt-1.5 lg:pb-2'
+                  ? 'gap-0.5 overflow-hidden px-0.5 pb-9 pt-0.5 sm:gap-1.5 sm:px-3 sm:pt-1.5 lg:pb-2'
                   : 'custom-scrollbar gap-2 overflow-y-auto px-1.5 pb-14 pt-1.5 sm:gap-3 sm:px-5 sm:pt-2.5 lg:pb-4'
             }`}
           >
@@ -965,6 +967,8 @@ export function App() {
                   mySeat={myPlayer?.seat ?? null}
                   speakingMap={mergedSpeakingMap}
                   phoneLandscape={isPhoneLandscape}
+                  stickerPickerOpen={stickerPickerOpen}
+                  onToggleStickerPicker={() => setStickerPickerOpen((prev) => !prev)}
                   onRollSeatDice={handleRollSeatDice}
                   onPickSeatWind={handlePickSeatWind}
                   onDiscard={handleDiscard}
@@ -977,7 +981,6 @@ export function App() {
                   onToggleAway={handleToggleAway}
                   onRequestLoan={handleRequestLoan}
                   onRespondLoan={handleRespondLoan}
-                  onSendEmoji={handleSendEmoji}
                   onLeaveTable={handleLeaveTable}
                   onReturnToLobby={handleReturnToLobby}
                 />
@@ -1027,12 +1030,25 @@ export function App() {
             )}
           </main>
 
+          {/* 不遮牌專屬貼圖選擇欄（桌機／手機橫向置於右側 Flex 欄；手機直向置於頂部導覽區） */}
+          {stickerPickerOpen && isPlayingBoard && (
+            <StickerDockPanel
+              phoneLandscape={isPhoneLandscapeInRoom}
+              onSelect={(sticker) => {
+                handleSendEmoji(sticker.emoji, sticker.label);
+                setStickerPickerOpen(false);
+              }}
+              onClose={() => setStickerPickerOpen(false)}
+            />
+          )}
+
           {/* 該房間獨立的即時聊天室 */}
           <ChatPanel
             messages={messages}
             myPlayerId={sessionId}
             phoneLandscape={isPhoneLandscapeInRoom}
             externalOpen={landscapeChatOpen}
+            hiddenOnDesktop={stickerPickerOpen && isPlayingBoard}
             onExternalClose={() => setLandscapeChatOpen(false)}
             onUnreadChange={setLandscapeChatUnread}
             onSend={handleSendChat}

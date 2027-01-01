@@ -7,6 +7,7 @@ interface ChatPanelProps {
   myPlayerId: string | null;
   phoneLandscape?: boolean;
   externalOpen?: boolean;
+  hiddenOnDesktop?: boolean;
   onExternalClose?: () => void;
   onUnreadChange?: (count: number) => void;
   onSend: (text: string) => Promise<void>;
@@ -24,6 +25,7 @@ export function ChatPanel({
   myPlayerId,
   phoneLandscape = false,
   externalOpen = false,
+  hiddenOnDesktop = false,
   onExternalClose,
   onUnreadChange,
   onSend,
@@ -173,8 +175,8 @@ export function ChatPanel({
 
   return (
     <>
-      {/* 桌面版：右側聊天室（可一鍵縮小成細條，把寬度讓給麻將桌） */}
-      {desktopCollapsed ? (
+      {/* 桌面版：右側聊天室（貼圖面板開啟時暫時讓位給右側貼圖欄，不擠壓牌桌也不遮牌） */}
+      {hiddenOnDesktop ? null : desktopCollapsed ? (
         <aside className="hidden h-full w-12 shrink-0 flex-col items-center justify-between border-l border-stone-800 bg-stone-900/95 py-3 lg:flex">
           <button
             type="button"

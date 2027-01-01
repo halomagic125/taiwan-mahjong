@@ -1,4 +1,5 @@
 import { Sparkles, X } from 'lucide-react';
+import { AvatarPortrait } from './AvatarPortrait';
 
 export type StickerMotion = 'rage' | 'laugh' | 'hungry' | 'joy' | 'cool' | 'wobble';
 export type StickerSoundMood = 'rage' | 'laugh' | 'hungry' | 'joy' | 'default';
@@ -402,129 +403,315 @@ export function StickerArtwork({
   );
 }
 
-/** 牌桌座位上彈出的超大生動漫畫風 Sticker 氣泡 */
-export function TableStickerBubble({
+export type StickerSlot = 'top' | 'bottom' | 'left' | 'right' | 'spectator';
+
+/** 依發送者方位（對家／上家／下家／自己）精準停靠於該家專屬無牌空白區，帶指向箭頭一眼知道是誰按的，且 100% 不會擋住手牌、牌河與吃碰槓！ */
+export function TableStickerStage({
+  slot,
+  senderName,
+  senderAvatarId,
+  senderAvatarColor,
+  senderSeatLabel,
   emoji,
   label,
-  placement,
-  compact = false,
+  phoneLandscape = false,
 }: {
+  slot: StickerSlot;
+  senderName: string;
+  senderAvatarId?: string;
+  senderAvatarColor?: string;
+  senderSeatLabel?: string;
   emoji: string;
   label: string;
-  placement: 'top' | 'bottom' | 'left' | 'right';
-  compact?: boolean;
+  phoneLandscape?: boolean;
 }) {
   const preset = matchStickerPreset(emoji, label);
   const motionCls = getMotionClass(preset.motion);
 
-  const positionCls =
-    placement === 'top'
-      ? 'top-full mt-1.5 left-1/2 -translate-x-1/2'
-      : placement === 'bottom'
-        ? 'bottom-full mb-2 left-1/2 -translate-x-1/2'
-        : placement === 'left'
-          ? '-top-14 left-0 sm:-top-16'
-          : '-top-14 right-0 sm:-top-16';
+  // 1. 手機橫向：停靠於各家角落無牌區（對家＝頂中、上家＝左上、下家＝右上、自己＝左下）
+  if (phoneLandscape) {
+    const posCls =
+      slot === 'left'
+        ? 'left-1.5 top-[30px]'
+        : slot === 'right'
+          ? 'right-1.5 top-[30px]'
+          : slot === 'bottom'
+            ? 'bottom-[86px] left-1.5'
+            : 'left-1/2 top-0.5 -translate-x-1/2';
 
-  return (
-    <div
-      className={`sticker-pop-in pointer-events-none absolute z-50 ${positionCls}`}
-    >
-      <div
-        className={`relative flex items-center gap-2 rounded-[1.5rem] border-[3px] ${preset.borderClass} bg-gradient-to-br ${preset.gradient} shadow-[0_12px_30px_rgba(0,0,0,0.65)] ${
-          compact ? 'px-2.5 py-1.5' : 'px-3.5 py-2 sm:gap-3 sm:px-4 sm:py-2.5'
-        }`}
-      >
-        {/* 內層亮光質感 */}
-        <div className="pointer-events-none absolute inset-0 rounded-[1.35rem] bg-gradient-to-b from-white/25 via-transparent to-black/25" />
+    const tailAlignCls =
+      slot === 'left' || slot === 'bottom'
+        ? 'left-5'
+        : slot === 'right'
+          ? 'right-5'
+          : 'left-1/2 -translate-x-1/2';
 
-        {/* 動態手繪／漫畫貼圖本體 */}
-        <div className={`relative z-10 ${motionCls}`}>
-          <StickerArtwork preset={preset} size={compact ? 'sm' : 'lg'} />
-        </div>
-
-        {/* 放大粗體漫畫描邊台詞 */}
-        {label && (
-          <div className="relative z-10 flex flex-col items-start">
-            <span className="mb-0.5 inline-flex items-center rounded-full bg-stone-950/70 px-2 py-0.5 text-[10px] font-black tracking-wider text-amber-200 sm:text-xs">
-              {preset.badge}
-            </span>
-            <span
-              className={`sticker-comic-text whitespace-nowrap font-black leading-tight tracking-wide text-white ${
-                compact ? 'text-sm' : 'text-base sm:text-xl lg:text-2xl'
-              }`}
-            >
+    return (
+      <div className={`sticker-pop-in pointer-events-none absolute z-[60] max-w-[46vw] ${posCls}`}>
+        <div
+          className={`relative flex items-center gap-1.5 rounded-2xl border-2 ${preset.borderClass} bg-gradient-to-r ${preset.gradient} px-2 py-1 shadow-[0_8px_22px_rgba(0,0,0,0.75)]`}
+        >
+          <div className="pointer-events-none absolute inset-0 rounded-2xl bg-gradient-to-b from-white/25 via-transparent to-black/25" />
+          <div className={`relative z-10 shrink-0 ${motionCls}`}>
+            <span className="text-xl leading-none drop-shadow">{preset.emoji}</span>
+          </div>
+          <div className="relative z-10 min-w-0">
+            <div className="flex items-center gap-1 text-[9px] font-black leading-none text-amber-100">
+              {senderSeatLabel && (
+                <span className="rounded bg-stone-950/75 px-1 py-0.5 text-amber-300">{senderSeatLabel}</span>
+              )}
+              <span className="max-w-[68px] truncate drop-shadow">{senderName}</span>
+            </div>
+            <span className="sticker-comic-text block truncate text-xs font-black leading-tight text-white">
               {label}
             </span>
           </div>
+          {/* 指向發送者座位的對話小尖角 */}
+          {slot !== 'spectator' && (
+            <span
+              className={`pointer-events-none absolute -bottom-1.5 h-3 w-3 rotate-45 border-b-2 border-r-2 ${preset.borderClass} bg-gradient-to-br ${preset.gradient} ${tailAlignCls}`}
+            />
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // 2. 桌機版（lg+）停靠於牌桌四角無牌綠絨空白區（上家左上、下家右上、對家正上、自己左下）＋ 手機直向停靠於頂部／底部無牌條（上家左上、下家右上、對家正上、自己正下）
+  const containerPosCls =
+    slot === 'left'
+      ? 'fixed left-1.5 top-1 lg:absolute lg:left-3 lg:top-[10%] xl:left-4'
+      : slot === 'right'
+        ? 'fixed right-1.5 top-1 lg:absolute lg:right-3 lg:top-[10%] xl:right-4'
+        : slot === 'bottom'
+          ? 'fixed bottom-1 left-1/2 -translate-x-1/2 lg:absolute lg:bottom-[150px] lg:left-3 lg:translate-x-0 xl:bottom-[158px] xl:left-4'
+          : 'fixed left-1/2 top-1 -translate-x-1/2 lg:absolute lg:top-0.5';
+
+  const maxWCls =
+    slot === 'left' || slot === 'right'
+      ? 'max-w-[84vw] lg:max-w-[265px] xl:max-w-[325px]'
+      : slot === 'bottom'
+        ? 'max-w-[94vw] lg:max-w-[295px] xl:max-w-[350px]'
+        : 'max-w-[94vw] lg:max-w-[460px]';
+
+  const directionHint =
+    slot === 'left'
+      ? '↙ 上家'
+      : slot === 'right'
+        ? '下家 ↘'
+        : slot === 'top'
+          ? '▼ 對家'
+          : slot === 'bottom'
+            ? '▼ 你'
+            : '旁觀';
+
+  const desktopTailCls =
+    slot === 'left' || slot === 'bottom'
+      ? 'left-7'
+      : slot === 'right'
+        ? 'right-7'
+        : 'left-1/2 -translate-x-1/2';
+
+  return (
+    <div className={`sticker-pop-in pointer-events-none z-[60] ${containerPosCls} ${maxWCls}`}>
+      <div
+        className={`relative flex items-center gap-2 rounded-[1.4rem] border-[3px] ${preset.borderClass} bg-gradient-to-br ${preset.gradient} px-3 py-1.5 shadow-[0_14px_34px_rgba(0,0,0,0.78)] sm:gap-2.5 sm:px-3.5 sm:py-2`}
+      >
+        {/* 內層亮光質感 */}
+        <div className="pointer-events-none absolute inset-0 rounded-[1.25rem] bg-gradient-to-b from-white/25 via-transparent to-black/25" />
+
+        {/* 動態手繪／漫畫貼圖本體 */}
+        <div className={`relative z-10 shrink-0 ${motionCls}`}>
+          <StickerArtwork preset={preset} size="md" />
+        </div>
+
+        {/* 發送者方位＋頭像＋超大粗體漫畫描邊台詞 */}
+        <div className="relative z-10 flex min-w-0 flex-col items-start">
+          <div className="mb-0.5 flex flex-wrap items-center gap-1">
+            <span className="inline-flex items-center gap-1 rounded-full bg-stone-950/80 px-2 py-0.5 text-[10px] font-black text-amber-200 sm:text-xs">
+              <AvatarPortrait
+                avatarId={senderAvatarId}
+                nickname={senderName}
+                avatarColor={senderAvatarColor}
+                className="h-4 w-4 ring-1 ring-amber-300/80"
+              />
+              {senderSeatLabel && <span className="text-amber-300">{senderSeatLabel}・</span>}
+              <span className="max-w-[90px] truncate sm:max-w-[120px]">{senderName}</span>
+            </span>
+            <span className="inline-flex items-center rounded-full bg-stone-950/65 px-1.5 py-0.5 text-[10px] font-black tracking-wide text-yellow-200">
+              {directionHint}
+            </span>
+          </div>
+          {label && (
+            <span className="sticker-comic-text text-sm font-black leading-snug tracking-wide text-white sm:text-lg lg:text-xl">
+              {label}
+            </span>
+          )}
+        </div>
+
+        {/* 桌機版與對家／上家／下家：向下的漫畫對話尖角，直指發送者頭像 */}
+        {slot !== 'spectator' && (
+          <span
+            className={`pointer-events-none absolute h-3.5 w-3.5 rotate-45 ${preset.borderClass} bg-gradient-to-br ${preset.gradient} ${
+              slot === 'bottom'
+                ? '-top-2 left-1/2 -translate-x-1/2 border-l-[3px] border-t-[3px] lg:-bottom-2 lg:left-7 lg:top-auto lg:translate-x-0 lg:border-b-[3px] lg:border-l-0 lg:border-r-[3px] lg:border-t-0'
+                : `-bottom-2 border-b-[3px] border-r-[3px] ${desktopTailCls}`
+            }`}
+          />
         )}
       </div>
     </div>
   );
 }
 
-/** 放大易讀的生動貼圖選擇面板 */
-export function EmojiStickerPicker({
+/** 不遮擋任何麻將牌（含吃碰槓）的貼圖選擇面板：
+ *  - 桌機版：停靠於右側欄位（取代聊天欄，不覆蓋牌桌任何一吋）
+ *  - 手機橫向：停靠於右側 Flex 欄（牌桌自然縮放於左側，不覆蓋牌面）
+ *  - 手機直向：停靠於最頂端導覽／語音區（橫向滑動快選條，下方四家牌河、吃碰槓與手牌 100% 完整露出來！）
+ */
+export function StickerDockPanel({
+  phoneLandscape = false,
   onSelect,
   onClose,
 }: {
+  phoneLandscape?: boolean;
   onSelect: (sticker: TableStickerPreset) => void;
   onClose: () => void;
 }) {
   return (
-    <div className="absolute bottom-full right-0 z-50 mb-2 w-[min(94vw,680px)] rounded-2xl border-2 border-amber-400/75 bg-stone-950/95 p-3 shadow-[0_18px_50px_rgba(0,0,0,0.85)] backdrop-blur-md">
-      <div className="mb-2.5 flex items-center justify-between gap-2 border-b border-stone-800 pb-2">
-        <div className="flex items-center gap-1.5">
-          <Sparkles className="h-4 w-4 text-amber-300" />
-          <span className="text-sm font-black text-amber-200 sm:text-base">
-            麻將嘴砲生動貼圖（點選即送出）
-          </span>
-        </div>
-        <button
-          type="button"
-          onClick={onClose}
-          className="rounded-lg border border-stone-700 bg-stone-900 p-1 text-stone-300 transition hover:border-amber-400 hover:text-amber-200"
-          aria-label="關閉貼圖選單"
-        >
-          <X className="h-4 w-4" />
-        </button>
-      </div>
-
-      <div className="custom-scrollbar grid max-h-[52vh] grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2 lg:grid-cols-3">
-        {TABLE_STICKERS.map((item) => (
+    <>
+      {/* 1. 桌機版（lg+）：右側專屬 Flex 貼圖欄，零遮擋所有麻將牌與吃碰槓 */}
+      <aside className="hidden h-full w-80 shrink-0 flex-col border-l-2 border-amber-400/45 bg-stone-950/95 shadow-2xl lg:flex xl:w-96">
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-stone-800 px-3.5 py-2.5">
+          <div className="flex items-center gap-1.5">
+            <Sparkles className="h-4 w-4 text-amber-300" />
+            <span className="text-sm font-black text-amber-200">麻將嘴砲貼圖（不遮牌）</span>
+          </div>
           <button
-            key={item.id}
             type="button"
-            onClick={() => onSelect(item)}
-            className={`group flex items-center gap-2.5 rounded-xl border-2 px-2.5 py-2 text-left transition hover:-translate-y-0.5 hover:brightness-110 active:scale-95 ${
-              item.featured
-                ? 'border-amber-400/80 bg-gradient-to-r from-amber-950/85 via-stone-900 to-stone-900 shadow-md shadow-amber-500/15'
-                : 'border-stone-800 bg-stone-900/90 hover:border-amber-400/70'
-            }`}
+            onClick={onClose}
+            className="flex items-center gap-1 rounded-lg border border-stone-700 bg-stone-900 px-2 py-1 text-xs font-bold text-stone-300 transition hover:border-amber-400 hover:text-amber-200"
+            aria-label="關閉貼圖選單"
           >
-            <div className="transition-transform duration-200 group-hover:scale-110">
-              <StickerArtwork preset={item} size="sm" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="mb-0.5 flex items-center gap-1">
-                <span
-                  className={`rounded-md bg-gradient-to-r ${item.gradient} px-1.5 py-0.5 text-[10px] font-black text-stone-950`}
-                >
-                  {item.badge}
-                </span>
-                {item.featured && (
-                  <span className="rounded bg-rose-500/25 px-1.5 py-0.5 text-[10px] font-black text-rose-300">
-                    熱門
-                  </span>
-                )}
-              </div>
-              <p className="text-sm font-black leading-snug text-stone-100 group-hover:text-amber-200 sm:text-[15px]">
-                {item.label}
-              </p>
-            </div>
+            <X className="h-3.5 w-3.5" />
+            <span>關閉</span>
           </button>
-        ))}
-      </div>
-    </div>
+        </div>
+
+        <div className="custom-scrollbar flex-1 space-y-2 overflow-y-auto p-3">
+          {TABLE_STICKERS.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => onSelect(item)}
+              className={`group flex w-full items-center gap-2.5 rounded-xl border-2 px-2.5 py-2 text-left transition hover:-translate-y-0.5 hover:brightness-110 active:scale-95 ${
+                item.featured
+                  ? 'border-amber-400/80 bg-gradient-to-r from-amber-950/85 via-stone-900 to-stone-900 shadow-md shadow-amber-500/15'
+                  : 'border-stone-800 bg-stone-900/90 hover:border-amber-400/70'
+              }`}
+            >
+              <div className="transition-transform duration-200 group-hover:scale-110">
+                <StickerArtwork preset={item} size="sm" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="mb-0.5 flex items-center gap-1">
+                  <span
+                    className={`rounded-md bg-gradient-to-r ${item.gradient} px-1.5 py-0.5 text-[10px] font-black text-stone-950`}
+                  >
+                    {item.badge}
+                  </span>
+                  {item.featured && (
+                    <span className="rounded bg-rose-500/25 px-1.5 py-0.5 text-[10px] font-black text-rose-300">
+                      熱門
+                    </span>
+                  )}
+                </div>
+                <p className="text-sm font-black leading-snug text-stone-100 group-hover:text-amber-200">
+                  {item.label}
+                </p>
+              </div>
+            </button>
+          ))}
+        </div>
+      </aside>
+
+      {/* 2. 手機橫向：右側 Flex 精巧貼圖欄（與牌桌並列，絕不覆蓋任何一張牌） */}
+      {phoneLandscape ? (
+        <aside className="flex h-full w-[225px] shrink-0 flex-col border-l-2 border-amber-400/50 bg-stone-950/98 pr-[env(safe-area-inset-right)] shadow-2xl lg:hidden">
+          <div className="flex shrink-0 items-center justify-between gap-1 border-b border-stone-800 px-2 py-1.5">
+            <div className="flex items-center gap-1">
+              <Sparkles className="h-3.5 w-3.5 text-amber-300" />
+              <span className="text-xs font-black text-amber-200">嘴砲貼圖</span>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-md border border-stone-700 bg-stone-900 p-1 text-stone-300 hover:text-amber-200"
+              aria-label="關閉貼圖選單"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+          <div className="custom-scrollbar flex-1 space-y-1.5 overflow-y-auto p-1.5">
+            {TABLE_STICKERS.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => onSelect(item)}
+                className={`flex w-full items-center gap-2 rounded-xl border px-2 py-1.5 text-left transition active:scale-95 ${
+                  item.featured
+                    ? 'border-amber-400/80 bg-amber-950/65'
+                    : 'border-stone-800 bg-stone-900/90'
+                }`}
+              >
+                <StickerArtwork preset={item} size="sm" />
+                <div className="min-w-0 flex-1">
+                  <span className="block text-xs font-black leading-snug text-stone-100">
+                    {item.label}
+                  </span>
+                </div>
+              </button>
+            ))}
+          </div>
+        </aside>
+      ) : (
+        /* 3. 手機直向：停靠於最上方導覽列／語音列區塊（84px 內橫向快選），下方牌桌所有牌含吃碰槓 100% 無遮擋！ */
+        <div className="fixed inset-x-0 top-0 z-50 flex h-[84px] flex-col justify-center border-b-2 border-amber-400/75 bg-stone-950/98 px-2 py-1 shadow-[0_8px_24px_rgba(0,0,0,0.8)] backdrop-blur-md lg:hidden">
+          <div className="mb-1 flex items-center justify-between gap-2 px-0.5">
+            <span className="inline-flex items-center gap-1 text-[11px] font-black text-amber-200">
+              <Sparkles className="h-3.5 w-3.5 text-amber-300" />
+              左右滑動點選貼圖（不擋下方牌桌）
+            </span>
+            <button
+              type="button"
+              onClick={onClose}
+              className="inline-flex items-center gap-0.5 rounded-md border border-stone-700 bg-stone-900 px-2 py-0.5 text-[11px] font-bold text-stone-200 active:scale-95"
+            >
+              <X className="h-3 w-3" />
+              <span>關閉</span>
+            </button>
+          </div>
+          <div className="custom-scrollbar flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5">
+            {TABLE_STICKERS.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => onSelect(item)}
+                className={`flex shrink-0 items-center gap-1.5 rounded-xl border px-2 py-1 text-left transition active:scale-95 ${
+                  item.featured
+                    ? 'border-amber-400/85 bg-gradient-to-r from-amber-950/90 to-stone-900'
+                    : 'border-stone-700 bg-stone-900'
+                }`}
+              >
+                <StickerArtwork preset={item} size="sm" />
+                <span className="whitespace-nowrap text-xs font-black text-stone-100">
+                  {item.label}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </>
   );
 }
